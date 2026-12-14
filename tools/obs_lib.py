@@ -76,10 +76,15 @@ def _median(xs):
 def aggregate(rows, day, site):
     """One day's report from that day's clean rows (each with '_at'). Counts only; no row, no page-load id."""
     seen, uniq = set(), []
-    for r in rows:                                     # one view and one read per page load at most
+    for r in (dict(x) for x in rows):                                     # one view and one read per page load at most
         k = (r['pv'], r['type'], r['path'])
         if k in seen: continue
         seen.add(k); uniq.append(r)
+    paths = collections.defaultdict(set)
+    for r in uniq: paths[r['pv']].add(r['path'])
+    reused = {pv for pv, ps in paths.items() if len(ps) > 1}   # a page-load id is fresh on every load: one on many pages is automation
+    for r in uniq:
+        if r['pv'] in reused and 'agent' not in r: r['agent'] = 'reused-id'
     people = [r for r in uniq if 'agent' not in r]
     bots = collections.Counter(r['agent'] for r in uniq if 'agent' in r and r['type'] == 'view')
     views = [r for r in people if r['type'] == 'view']
@@ -112,7 +117,7 @@ def aggregate(rows, day, site):
         'screens': dict(collections.Counter(r['screen'] for r in views).most_common()),
         'hours_utc': {h: hours[h] for h in sorted(hours)},
         'pages': page_rows,
-        'note': f'Counts of anonymous claims: anyone can write to the lanes, so treat them as indicative. Referrers and link tags under {MIN} are folded into "other". Bots are counted apart, by the class they declare.',
+        'note': f'Counts of anonymous claims: anyone can write to the lanes, so treat them as indicative. Referrers and link tags under {MIN} are folded into "other". Bots are counted apart, by the class they declare, and so is any page-load id seen on more than one page (reused-id: real browsers draw a fresh id on every load).',
     }
 
 

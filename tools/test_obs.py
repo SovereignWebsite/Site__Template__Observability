@@ -35,9 +35,11 @@ for i in range(7):
 rows.append(dict(rows[0]))                                   # a duplicate
 rows.append(dict(L.clean(dict(V, pv='ffffffff', agent='googlebot', ref=''), S), _at='2026-12-13T10:00Z'))
 rows.append(dict(L.clean(dict(V, pv='eeeeeeee', ref='rare.example'), S), _at='2026-12-13T10:00Z'))
+rows += [dict(L.clean(dict(V, pv='dddddddd', path=f'/p{i}.html'), S), _at='2026-12-13T11:00Z') for i in range(3)]
 d = L.aggregate(rows, '2026-12-13', 'example.org')
 check('views count people once per page load', d['totals']['views'] == 8 and d['totals']['reads'] == 7)
-check('bots are apart', d['totals']['bots'] == {'googlebot': 1})
+check('bots are apart, and a reused page-load id is automation', d['totals']['bots'] == {'reused-id': 3, 'googlebot': 1})
+check('aggregate leaves its input rows unchanged', all('agent' not in r for r in rows if r['pv'] == 'dddddddd'))
 check('rare referrers fold into other', d['sources']['other_sites'] == {'news.ycombinator.com': 7, 'other': 1})
 check('sections read are counted', d['pages'][0]['sections_read'] == {'intro': 7, 'one': 7})
 check('no page-load id in the report', 'a1b2c3d4' not in str(d) and '00000001' not in str(d))
