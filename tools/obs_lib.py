@@ -15,6 +15,7 @@ RE_VER = re.compile(r'^[A-Za-z0-9._-]{1,20}$')
 RE_SEC = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 RE_REASON = re.compile(r'^[a-z_-]{1,30}$')
 RE_PATH = re.compile(r'^/[^\s?#<>"\\]{0,199}$')
+ENGAGED = 10   # a read with at least this many seconds visible: a measure that a fast crawl does not inflate
 MIN = 5   # a referrer or link tag seen fewer times than this is folded into "other"
 
 
@@ -101,7 +102,7 @@ def aggregate(rows, day, site):
         if 'declined' in m: p['declined'][m['declined']] += 1
     page_rows = []
     for path, p in sorted(pages.items(), key=lambda kv: (-kv[1]['views'], kv[0])):
-        page_rows.append({'path': path, 'views': p['views'], 'reads': p['reads'], 'median_visible_s': _median(p['_vis']),
+        page_rows.append({'path': path, 'views': p['views'], 'reads': p['reads'], 'reads_10s': sum(1 for v in p['_vis'] if v >= ENGAGED), 'median_visible_s': _median(p['_vis']),
                           'median_read': _median(p['_read']), 'median_scroll': _median(p['_scroll']),
                           'sections_read': dict(p['sections'].most_common()), 'useful': dict(sorted(p['useful'].items())),
                           'declined': dict(p['declined'].most_common())})
@@ -109,7 +110,7 @@ def aggregate(rows, day, site):
     hours = collections.Counter(r['_at'][11:13] for r in views if r.get('_at'))
     return {
         'schema': 'sg-obs/day/v1', 'site': site, 'day': day,
-        'totals': {'views': len(views), 'reads': len(reads), 'page_loads': len({r['pv'] for r in people}),
+        'totals': {'views': len(views), 'reads': len(reads), 'reads_10s': sum(1 for r in reads if r['visible_s'] >= ENGAGED), 'page_loads': len({r['pv'] for r in people}),
                    'median_visible_s': _median([r['visible_s'] for r in reads]), 'bots': dict(bots.most_common())},
         'sources': {'direct': sum(1 for r in views if r['ref'] == ''), 'internal': sum(1 for r in views if r['ref'] == 'self'),
                     'other_sites': _fold(refs)},
@@ -117,7 +118,7 @@ def aggregate(rows, day, site):
         'screens': dict(collections.Counter(r['screen'] for r in views).most_common()),
         'hours_utc': {h: hours[h] for h in sorted(hours)},
         'pages': page_rows,
-        'note': f'Counts of anonymous claims: anyone can write to the lanes, so treat them as indicative. Referrers and link tags under {MIN} are folded into "other". Bots are counted apart, by the class they declare, and so is any page-load id seen on more than one page (reused-id: real browsers draw a fresh id on every load).',
+        'note': f'Counts of anonymous claims: anyone can write to the lanes, so treat them as indicative. Referrers and link tags under {MIN} are folded into "other". Bots are counted apart, by the class they declare, and so is any page-load id seen on more than one page (reused-id: real browsers draw a fresh id on every load). Undeclared crawlers that draw fresh ids still count as views; reads of 10 s or more are the measure they do not inflate.',
     }
 
 
@@ -157,17 +158,17 @@ def render(days, site, stamp):
            'No IP address, cookie or identifier that outlives a page load is collected. Counts are indicative: the lanes are public, so anyone can write a note.</p>']
     recent = days[-30:]
     out.append('<h2>Page views, last 30 days</h2>' + _bars([(d['day'][5:], d['totals']['views']) for d in recent]))
-    out.append('<div class="wrap">' + _table(['Day', 'Views', 'Reads', 'Page loads', 'Median seconds visible', 'Bot views'],
-               [(d['day'], d['totals']['views'], d['totals']['reads'], d['totals']['page_loads'], d['totals']['median_visible_s'],
+    out.append('<div class="wrap">' + _table(['Day', 'Views', 'Reads', 'Reads of 10 s or more', 'Page loads', 'Median seconds visible', 'Bot views'],
+               [(d['day'], d['totals']['views'], d['totals']['reads'], d['totals'].get('reads_10s'), d['totals']['page_loads'], d['totals']['median_visible_s'],
                  sum(d['totals']['bots'].values())) for d in reversed(recent)]) + '</div>')
     if last:
         t = last['totals']
         out.append(f'<h2>{E(last["day"])} in detail</h2>')
         out.append(''.join(f'<span class="k"><b>{E(v)}</b>{E(k)}</span>' for k, v in
-                           (('views', t['views']), ('reads', t['reads']), ('page loads', t['page_loads']), ('median seconds visible', t['median_visible_s'] or 0))))
+                           (('views', t['views']), ('reads', t['reads']), ('reads of 10 s or more', t.get('reads_10s', 0)), ('page loads', t['page_loads']), ('median seconds visible', t['median_visible_s'] or 0))))
         out.append('<h2>Hours (UTC)</h2>' + _bars(sorted(last['hours_utc'].items())))
-        out.append('<h2>Pages</h2><div class="wrap">' + _table(['Page', 'Views', 'Reads', 'Median seconds', 'Median share read', 'Median scroll', 'Sections read', 'Usefulness (1 to 5)', 'Declined'],
-                   [(p['path'], p['views'], p['reads'], p['median_visible_s'], p['median_read'], p['median_scroll'],
+        out.append('<h2>Pages</h2><div class="wrap">' + _table(['Page', 'Views', 'Reads', 'Reads of 10 s or more', 'Median seconds', 'Median share read', 'Median scroll', 'Sections read', 'Usefulness (1 to 5)', 'Declined'],
+                   [(p['path'], p['views'], p['reads'], p.get('reads_10s'), p['median_visible_s'], p['median_read'], p['median_scroll'],
                      ', '.join(f'{k} {v}' for k, v in list(p['sections_read'].items())[:8]), ', '.join(f'{k}: {v}' for k, v in p['useful'].items()),
                      ', '.join(f'{k} {v}' for k, v in p['declined'].items())) for p in last['pages'][:200]]) + '</div>')
         s = last['sources']

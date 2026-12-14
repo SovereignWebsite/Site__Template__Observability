@@ -41,6 +41,7 @@ check('views count people once per page load', d['totals']['views'] == 8 and d['
 check('bots are apart, and a reused page-load id is automation', d['totals']['bots'] == {'reused-id': 3, 'googlebot': 1})
 check('aggregate leaves its input rows unchanged', all('agent' not in r for r in rows if r['pv'] == 'dddddddd'))
 check('rare referrers fold into other', d['sources']['other_sites'] == {'news.ycombinator.com': 7, 'other': 1})
+check('reads of 10 s or more are counted', d['totals']['reads_10s'] == 7)
 check('sections read are counted', d['pages'][0]['sections_read'] == {'intro': 7, 'one': 7})
 check('no page-load id in the report', 'a1b2c3d4' not in str(d) and '00000001' not in str(d))
 h = L.render([d], 'example.org', '2026-12-13T12:00Z')
