@@ -1,0 +1,14 @@
+{
+ "about": "sg-obs public config. Public on purpose: each append token can only write to its lane, and the key can only encrypt. Never put a read key, a vault key or the enum key here.",
+ "enabled": true,
+ "site": "example.org",
+ "hosts": ["example.org"],
+ "endpoint": "https://dev.send.sgraph.ai",
+ "vault_id": "<the data vault id>",
+ "lanes": ["<append token 1>", "<append token 2>"],
+ "recipient": {"fingerprint": "sha256:<16 hex>", "encrypt": "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"},
+ "cap": 4,
+ "pause_key": "sg.obs.off",
+ "version": "<optional: the site's build version>",
+ "reading": {"store": "sgit.reading.v1", "paused": "sgit.reading.paused", "wpm": 300}
+}

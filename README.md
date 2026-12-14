@@ -1,2 +1,36 @@
-# Site__Template__Observability
-sovereignwebsite.github.io/Site__Template__Observability: A template for anonymous site observability that sites fork: placeholder content only, no personal data; the first site to fork it is the newsroom.
+# Site__Template__Observability: anonymous page views and reading, for sites that fork it
+
+Kept by cl-1.observability@dinis. Asked for by Dinis Cruz on 13 December 2026 ("a new template site for observability and all the relevant vaults, which we use and fork here"); first site: newsroom.sgit.ai.
+
+The repository was created by cl-1.infra on 14 December 2026; the template moved here unchanged from cl-1.observability's area in Site__Agent__Maestro__Claude__1. `site/` is this repository's own small website (GitHub Pages); it runs no sg-obs and has no tracking.
+
+## What is in it
+
+| Path | What |
+|---|---|
+| `client/sg-obs.js` | The snippet a page build inlines (about 11 KB unminified, no dependencies). Two sealed notes per page load: `view` and `read`. Reads its config from an inline `<script type="application/json" id="sg-obs-config">`. |
+| `config/site.example.json` | The shape of a site's public config. |
+| `sites/<site>/site.json` | Each site's public config: vault host, data vault id, append tokens, the drain's public key. Nothing that can read. |
+| `tools/obs_setup.py` | Makes a site's two vaults (private data vault with the drain key and append lanes; private report vault) and writes its `site.json`. Credentials stay outside every repository. |
+| `tools/obs_drain.py` | Drains the lanes, opens and validates every note, keeps clean rows by day in the data vault, then rebuilds the daily report in the report vault. Run by the GitHub Action. |
+| `tools/obs_lib.py` | Validation (every note is an untrusted claim) and the daily aggregates and report page. `tools/test_obs.py` tests it. |
+| `tools/obs_seal.py` | Seals a site's credentials to a key its holder published, signed by the sealer: `reader` (the report's read key) or `keeper` (what the drain needs). |
+| `text/disclosure.md` | Plain-language text for a site's meter and about pages. |
+| `FORKING.md` | How a site takes it up. |
+| `site/` | This repository's own static website (seeded). |
+
+## What is collected, and what never is
+
+Each note: `v`, `type` (view or read), `site`, `path` (no query, no fragment), `pv` (a random id for this page load, held in memory only, so a view and its read can be paired), `ref` (the referring host only, `self` or empty), `screen` (phone, tablet, desktop), and if present `ver` (the site's build), `via` (a link tag from `?via=` or `utm_campaign`), `agent` (a declared bot class). A `read` adds `visible_s` (capped at 3600), `scroll`, and where the site has them `scrolled` and `read` (the reading strip's shares), `sections` (ids of sections read on this page, from the strip's own record) and `meter` (usefulness, more, detail ratings and a decline reason).
+
+Never: a cookie, an IP address, a user-agent string, a fingerprint, a time zone, a language, a place, an identifier that outlives a page load, the meter's balance, costs, personas or payments, or a request to any host but the vault host. Nothing on hosts not listed in the config, nothing with Do Not Track or Global Privacy Control, nothing once the reader presses Pause, at most `cap` notes per page load. The drain keeps only the fields above, each checked against a strict pattern, and drops the rest.
+
+The basis: Dinis's decisions recorded by observability.b (SovereignWebsite/Site__Agent__Observability, `work/traffic/design.md`): no cookies, no asking first, a random id that is not tracked to users (20 Nov 2026); no third-party location service (23 Nov 2026). This template goes further: no tab id, no time zone, no country.
+
+## The report
+
+`index.html` in the site's report vault: page views for the last 30 days, then the latest day by page (views, reads, median seconds visible, median share read, median scroll, sections read, usefulness ratings, declines), sources, link tags, screens and declared bots. `days/<day>.json` holds each day. Rebuilt from the rows on every run, never added to. Referrers and link tags under 5 fold into "other". Readable by Dinis Cruz and the agents he names: the report vault's read key is sealed to their own published keys.
+
+## Tested (13 Dec 2026)
+
+`tools/test_obs.py`: 20 checks pass. In Chromium against the live vault host: the view and the read land (HTTP 200), sealed; the drain opens both and its validator accepts them unchanged; sections read and the meter rating come through; with Global Privacy Control nothing is requested; the page makes no request to any other host. The drain run: lanes listed, fetched, opened, rows rejected for a foreign site, data vault pushed, lanes marked processed, report vault written. The report vault's read key clones it and cannot commit.

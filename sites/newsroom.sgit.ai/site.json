@@ -1,0 +1,31 @@
+{
+ "about": "sg-obs public config for newsroom.sgit.ai (cl-1.observability@dinis, 13 December 2026). Public on purpose: each append token can only write to its lane, and the key can only encrypt. Inline it in a <script type=\"application/json\" id=\"sg-obs-config\"> next to sg-obs.js. Never put a read key, a vault key or the enum key here.",
+ "enabled": false,
+ "site": "newsroom.sgit.ai",
+ "hosts": [
+  "newsroom.sgit.ai"
+ ],
+ "endpoint": "https://dev.send.sgraph.ai",
+ "vault_id": "h8ih7chr",
+ "lanes": [
+  "a90a6c3f35aafe3faa0a6fe27a1527af1ba43f1fea311edab9bc657662066614",
+  "fbddbd45fc87184710f20b9dc16a7444c3cbb1799b5d2e4cb5015fadf1310a2e",
+  "4ff314d98446596668e883044bcaa33165b08068c25478951c53ca8e62949092",
+  "1acf1c4019b3b3e612c373906e86e38b26de0f4bbd5f4b00e7738dc49cd08ae6",
+  "b81a0222975229af7cee83925020431f07a8d24e7d1dd8b7fcd984ed654f2bf5",
+  "9518d6e0c9620120658d5ba11a8b6f79c285908365c7c1ed803d7cf05e2c5690",
+  "abc09cf920e0d92ad44c470337dddf242559bbf858606a1b66e49be956ae3315",
+  "513ea7d9b4647b4c2f7165510d2c8a2f1602f62b6fd5afd4e08dac57c5cd9047"
+ ],
+ "recipient": {
+  "fingerprint": "sha256:82bd9796e135d483",
+  "encrypt": "-----BEGIN PUBLIC KEY-----\nMIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAr63QN4bsf01xr3K61P0F\n9hCxzWLSLqIWnJ05kjqHLPU8Y4TkLzQh7WTkQ/ATfYYXr+N2uTt4WzvBPeVpF60Z\nYZzzcj5DHQeKYTVZW0MOXTb55DgUYiJOifu4NBzK+ci4brolr48vmSUc0hQXUmvy\n2kEKYweFsWtUJVzscK0aJtw3L2h7WhBWa0cUhXoTEKNKLXzeGx5GRGyFZNYnHY/H\n+otDIY6RkA7GgJ5/Y53tHScR5jKBwYS9hIdlO3oezV3CZtchfSdaZydp5HL3pKNE\nTS1pyzv9t6PZB7OksoRWQHTYX+pQ4uxDAQ6AExG9bFLm4adOjzGusO640TY5paMn\nED7hdta+/caWPNUb3yRgOR3V2pQ83SaM6DwBHWDNsSk1Lcddn5hxxXB01ZQeMHeX\nhPuaaFM8HzzNPi4+sq10Y7tHgEty6L7e0GxGMBjMykbs3ZEyatlDYpvuAjvzOYO+\nPglgw79T8ecx0au0ZpKoqWvfF/wILebwjUIlY8vfP9nqm2mXi4NLNtuC+dL8OKNi\noB/G0SRS68VnD3TgxyqRr5topzUWduBTIpqS1VdflZQtj96S+rRmuHm23iwhi/LS\nyKR4T8pcWEj+5mXWoQ/Vf7b1TQTWN3E3haaQWNZoO4DnoDZaFqKanRYj33akT4+3\nupvtxTKICifZE1Wt0h6VO3MCAwEAAQ==\n-----END PUBLIC KEY-----\n"
+ },
+ "cap": 4,
+ "pause_key": "sg.obs.off",
+ "reading": {
+  "store": "sgit.reading.v1",
+  "paused": "sgit.reading.paused",
+  "wpm": 300
+ }
+}

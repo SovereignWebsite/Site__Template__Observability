@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""sg-obs drain and daily report, for one site. Run by the template repository's GitHub Action (or by hand):
+
+    OBS_CREDS='{"<site>": {...}}' python3 -I tools/obs_drain.py sites/<site>
+
+1. clone (or pull) the site's private data vault and its report vault, from the keys in OBS_CREDS (never on disk in a
+   repository; on a runner they live only in the job's environment);
+2. list every pending record on the site's append lanes (enum key), fetch them, open each with the drain key that is
+   kept inside the data vault (identity/private/), and keep only what obs_lib.clean accepts;
+3. add the clean rows to the data vault by day (events/<day>.jsonl), commit and push, and only then mark the records
+   processed on the lanes, so a failed push loses nothing;
+4. rebuild the report for every day touched (days/<day>.json, rebuilt from the rows each time, never added to) and the
+   report vault's index.html, commit and push;
+5. drop raw rows older than --retain days from the data vault (the daily reports stay).
+Prints counts only: never a key, a token or a row.
+"""
+import argparse, base64, datetime, json, os, subprocess, sys, urllib.error, urllib.request
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import obs_lib  # noqa: E402
+
+
+def post(host, vault_id, op, body, enum_key):
+    req = urllib.request.Request(f'{host}/api/vault/append/{op}/{vault_id}', data=json.dumps(body).encode(), method='POST',
+                                 headers={'Content-Type': 'application/json', 'x-sgraph-vault-enum-key': enum_key})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read() or b'{}')
+
+
+def sgit(cwd, *a, token=None):
+    args = ['sgit', *a] + (['--token', token] if token and a[0] in ('clone', 'push') else [])
+    r = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+    if r.returncode: raise SystemExit(f'obs_drain: sgit {a[0]} failed (exit {r.returncode})')   # never echo its output: it can hold a key
+    return r.stdout + r.stderr
+
+
+def ensure(d, vault_key, host, token):
+    if os.path.isdir(os.path.join(d, '.sg_vault')):
+        sgit(d, 'pull'); return
+    os.makedirs(os.path.dirname(d), exist_ok=True)
+    sgit(os.path.dirname(d), 'clone', vault_key, d, '--base-url', host, token=token)
+
+
+def commit_push(d, msg, token):
+    out = sgit(d, 'commit', msg)
+    if any(w in out.lower() for w in ('nothing to commit', 'no changes')): return False
+    sgit(d, 'push', token=token); return True
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('site_dir', help='sites/<site>, holding site.json (the public config)')
+    ap.add_argument('--work', default=os.path.expanduser('~/.sg-send/obs/work'))
+    ap.add_argument('--retain', type=int, default=400, help='days of raw rows to keep in the data vault')
+    ap.add_argument('--dry', action='store_true', help='list and count only; change nothing')
+    o = ap.parse_args()
+    pub = json.load(open(os.path.join(o.site_dir, 'site.json')))
+    site = pub['site']
+    allc = json.loads(os.environ['OBS_CREDS']) if os.environ.get('OBS_CREDS') else json.load(open(os.path.expanduser(f'~/.sg-send/obs/{site}/creds.json')))
+    c = allc[site] if site in allc else allc if allc.get('site') == site else None
+    if c is None:
+        print(f'obs_drain {site}: no credentials for this site; skipped'); return
+    host, token = c['host'], os.environ.get('SG_SEND_ACCESS_TOKEN')
+    vid = c['data_vault_key'].split(':')[-1]
+    if vid != pub['vault_id']: raise SystemExit('obs_drain: the data vault key does not match site.json vault_id')
+    t0 = datetime.datetime.now(datetime.timezone.utc)
+    stamp = t0.strftime('%Y-%m-%dT%H:%MZ')
+
+    entries, after = [], None
+    while True:
+        r = post(host, vid, 'list', {'include_content': False, 'limit': 200, **({'after_file_id': after} if after else {})}, c['enum_key'])
+        page = r.get('entries', []); entries += page
+        if not r.get('truncated') or not page: break
+        after = page[-1]['file_id']
+    by_lane = {}
+    for e in entries: by_lane.setdefault(e['inbox'], []).append(e['file_id'])
+    lanes = {str(c['tokens'].index(t) + 1) if t in c['tokens'] else '?': len(ids) for t, ids in by_lane.items()}
+    print(f'obs_drain {site} {stamp}: {len(entries)} pending ' + json.dumps(lanes))
+    full = [k for k, n in lanes.items() if n >= 800]
+    if full: print(f'obs_drain: WARNING lanes near full (1000 is the limit): {full}')
+    if o.dry: return
+
+    data, rep = os.path.join(o.work, site, 'data'), os.path.join(o.work, site, 'reports')
+    ensure(data, c['data_vault_key'], host, token); ensure(rep, c['report_vault_key'], host, token)
+    from sgit_ai.crypto.PKI__Crypto import PKI__Crypto
+    pki = PKI__Crypto()
+    key = pki.import_private_key_pem(open(os.path.join(data, 'identity', 'private', 'private_key.pem')).read())
+    sites = {site}
+    rows, done, bad, rejected = [], {}, 0, 0
+    for inbox, ids in by_lane.items():
+        for i in range(0, len(ids), 25):
+            for f in post(host, vid, 'fetch', {'inbox': inbox, 'file_ids': ids[i:i + 25]}, c['enum_key']).get('files', []):
+                done.setdefault(inbox, []).append(f['file_id'])
+                try:
+                    ev = json.loads(pki.hybrid_decrypt(key, base64.b64decode(f['content']).decode())['plaintext'])
+                except Exception:
+                    bad += 1; continue
+                row = obs_lib.clean(ev, sites)
+                at = obs_lib.received(f['file_id'])
+                if row is None or at is None: rejected += 1; continue
+                row['_at'], row['_f'] = at, f['file_id']
+                rows.append(row)
+
+    touched = set()
+    ev_dir = os.path.join(data, 'events'); os.makedirs(ev_dir, exist_ok=True)
+    for day in sorted({obs_lib.day_of(r['_at']) for r in rows}):
+        p = os.path.join(ev_dir, f'{day}.jsonl')
+        have = set()
+        if os.path.exists(p):
+            for line in open(p):
+                try: have.add(json.loads(line)['_f'])
+                except Exception: pass
+        with open(p, 'a') as fh:
+            for r in rows:
+                if obs_lib.day_of(r['_at']) == day and r['_f'] not in have: fh.write(json.dumps(r, ensure_ascii=False) + '\n')
+        touched.add(day)
+    cutoff = (t0 - datetime.timedelta(days=o.retain)).strftime('%Y-%m-%d')
+    for fn in os.listdir(ev_dir):
+        if fn.endswith('.jsonl') and fn[:10] < cutoff: os.remove(os.path.join(ev_dir, fn))
+    commit_push(data, f'drain {stamp}: {len(rows)} row(s), {bad} undecryptable, {rejected} rejected', token)
+    for inbox, ids in done.items():                     # only after the push
+        for i in range(0, len(ids), 25): post(host, vid, 'mark-processed', {'inbox': inbox, 'file_ids': ids[i:i + 25]}, c['enum_key'])
+
+    today = t0.strftime('%Y-%m-%d')
+    touched |= {today, (t0 - datetime.timedelta(days=1)).strftime('%Y-%m-%d')}
+    days_dir = os.path.join(rep, 'days'); os.makedirs(days_dir, exist_ok=True)
+    for day in sorted(touched):
+        p = os.path.join(ev_dir, f'{day}.jsonl')
+        day_rows = [json.loads(l) for l in open(p)] if os.path.exists(p) else []
+        if not day_rows and not os.path.exists(os.path.join(days_dir, f'{day}.json')) and day != today: continue
+        with open(os.path.join(days_dir, f'{day}.json'), 'w') as fh: fh.write(obs_lib.dumps(obs_lib.aggregate(day_rows, day, site)))
+    days = [json.load(open(os.path.join(days_dir, f))) for f in sorted(os.listdir(days_dir)) if f.endswith('.json')]
+    with open(os.path.join(rep, 'index.html'), 'w') as fh: fh.write(obs_lib.render(days, site, stamp))
+    with open(os.path.join(rep, 'latest.json'), 'w') as fh:
+        fh.write(obs_lib.dumps({'site': site, 'built': stamp, 'days': [{'day': d['day'], **{k: d['totals'][k] for k in ('views', 'reads', 'page_loads')}} for d in days[-60:]]}))
+    commit_push(rep, f'report {stamp}', token)
+    print(f'obs_drain {site}: {len(rows)} row(s) kept, {bad} undecryptable, {rejected} rejected; reports for {len(touched)} day(s); '
+          f'{round((datetime.datetime.now(datetime.timezone.utc) - t0).total_seconds(), 1)} s')
+
+
+if __name__ == '__main__':
+    main()

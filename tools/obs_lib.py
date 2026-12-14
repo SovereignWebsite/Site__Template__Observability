@@ -1,0 +1,183 @@
+"""sg-obs: validation and daily aggregates (no network, no vaults; tested by test_obs.py).
+
+Every record on a lane is an untrusted claim: the lane tokens and the key are public, so anyone can write. `clean`
+keeps only the fields sg-obs.js sends, each checked against a strict pattern, and drops the record if any required
+field fails. Nothing a record carries is ever rendered as HTML without escaping.
+"""
+import collections, datetime, html, json, re, statistics
+
+SCREENS = {'phone', 'tablet', 'desktop'}
+AGENTS = {'webdriver', 'headless', 'googlebot', 'bingbot', 'bot'}
+RE_PV = re.compile(r'^[0-9a-f]{8}$')
+RE_HOST = re.compile(r'^[a-z0-9.-]{1,100}(:[0-9]{1,5})?$')
+RE_TAG = re.compile(r'^[a-z0-9._-]{1,40}$')
+RE_VER = re.compile(r'^[A-Za-z0-9._-]{1,20}$')
+RE_SEC = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+RE_REASON = re.compile(r'^[a-z_-]{1,30}$')
+RE_PATH = re.compile(r'^/[^\s?#<>"\\]{0,199}$')
+MIN = 5   # a referrer or link tag seen fewer times than this is folded into "other"
+
+
+def _share(x):
+    if isinstance(x, bool) or not isinstance(x, (int, float)) or not 0 <= x <= 1: return None
+    return round(round(x * 20) / 20, 2)
+
+
+def clean(ev, sites):
+    """The record as sg-obs.js v1 sends it, or None. Unknown keys are dropped, never kept."""
+    if not isinstance(ev, dict) or ev.get('v') != 1 or ev.get('type') not in ('view', 'read'): return None
+    if ev.get('site') not in sites: return None
+    path, pv, ref, screen = ev.get('path'), ev.get('pv'), ev.get('ref'), ev.get('screen')
+    if not isinstance(path, str) or not RE_PATH.match(path): return None
+    if not isinstance(pv, str) or not RE_PV.match(pv): return None
+    if not isinstance(ref, str) or not (ref in ('', 'self') or RE_HOST.match(ref)): return None
+    if screen not in SCREENS: return None
+    out = {'v': 1, 'type': ev['type'], 'site': ev['site'], 'path': path, 'pv': pv, 'ref': ref, 'screen': screen}
+    if isinstance(ev.get('ver'), str) and RE_VER.match(ev['ver']): out['ver'] = ev['ver']
+    if isinstance(ev.get('via'), str) and RE_TAG.match(ev['via']): out['via'] = ev['via']
+    if ev.get('agent') in AGENTS: out['agent'] = ev['agent']
+    if ev['type'] == 'read':
+        vs = ev.get('visible_s')
+        if isinstance(vs, bool) or not isinstance(vs, int) or not 0 <= vs <= 3600: return None
+        out['visible_s'] = vs
+        for k in ('scroll', 'scrolled', 'read'):
+            s = _share(ev.get(k))
+            if s is not None: out[k] = s
+        sec = ev.get('sections')
+        if isinstance(sec, dict) and isinstance(sec.get('read'), list) and isinstance(sec.get('of'), int) and 0 <= sec['of'] <= 999:
+            ids = [s for s in sec['read'][:60] if isinstance(s, str) and RE_SEC.match(s)]
+            out['sections'] = {'read': sorted(set(ids)), 'of': sec['of']}
+        m = ev.get('meter')
+        if isinstance(m, dict):
+            mm = {k: m[k] for k in ('useful', 'more', 'detail') if isinstance(m.get(k), int) and not isinstance(m.get(k), bool) and 1 <= m[k] <= 5}
+            if isinstance(m.get('declined'), str) and RE_REASON.match(m['declined']): mm['declined'] = m['declined']
+            if mm: out['meter'] = mm
+    return out
+
+
+def received(file_id):
+    """The lane's receive time (ms since 1970, the file id's prefix) as an ISO minute, or None."""
+    head = str(file_id).split('_', 1)[0]
+    if not head.isdigit(): return None
+    return datetime.datetime.fromtimestamp(int(head) / 1000, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%MZ')
+
+
+def _fold(counter, n=MIN):
+    keep = {k: v for k, v in counter.most_common() if v >= n}
+    other = sum(v for k, v in counter.items() if v < n)
+    if other: keep['other'] = other
+    return keep
+
+
+def _median(xs):
+    return round(statistics.median(xs), 2) if xs else None
+
+
+def aggregate(rows, day, site):
+    """One day's report from that day's clean rows (each with '_at'). Counts only; no row, no page-load id."""
+    seen, uniq = set(), []
+    for r in rows:                                     # one view and one read per page load at most
+        k = (r['pv'], r['type'], r['path'])
+        if k in seen: continue
+        seen.add(k); uniq.append(r)
+    people = [r for r in uniq if 'agent' not in r]
+    bots = collections.Counter(r['agent'] for r in uniq if 'agent' in r and r['type'] == 'view')
+    views = [r for r in people if r['type'] == 'view']
+    reads = [r for r in people if r['type'] == 'read']
+    pages = collections.defaultdict(lambda: {'views': 0, 'reads': 0, '_vis': [], '_read': [], '_scroll': [], 'sections': collections.Counter(),
+                                             'useful': collections.Counter(), 'declined': collections.Counter()})
+    for r in views: pages[r['path']]['views'] += 1
+    for r in reads:
+        p = pages[r['path']]; p['reads'] += 1; p['_vis'].append(r['visible_s']); p['_scroll'].append(r.get('scroll', 0))
+        if 'read' in r: p['_read'].append(r['read'])
+        for s in r.get('sections', {}).get('read', []): p['sections'][s] += 1
+        m = r.get('meter', {})
+        if 'useful' in m: p['useful'][str(m['useful'])] += 1
+        if 'declined' in m: p['declined'][m['declined']] += 1
+    page_rows = []
+    for path, p in sorted(pages.items(), key=lambda kv: (-kv[1]['views'], kv[0])):
+        page_rows.append({'path': path, 'views': p['views'], 'reads': p['reads'], 'median_visible_s': _median(p['_vis']),
+                          'median_read': _median(p['_read']), 'median_scroll': _median(p['_scroll']),
+                          'sections_read': dict(p['sections'].most_common()), 'useful': dict(sorted(p['useful'].items())),
+                          'declined': dict(p['declined'].most_common())})
+    refs = collections.Counter(r['ref'] for r in views if r['ref'] not in ('', 'self'))
+    hours = collections.Counter(r['_at'][11:13] for r in views if r.get('_at'))
+    return {
+        'schema': 'sg-obs/day/v1', 'site': site, 'day': day,
+        'totals': {'views': len(views), 'reads': len(reads), 'page_loads': len({r['pv'] for r in people}),
+                   'median_visible_s': _median([r['visible_s'] for r in reads]), 'bots': dict(bots.most_common())},
+        'sources': {'direct': sum(1 for r in views if r['ref'] == ''), 'internal': sum(1 for r in views if r['ref'] == 'self'),
+                    'other_sites': _fold(refs)},
+        'via': _fold(collections.Counter(r['via'] for r in views if 'via' in r)),
+        'screens': dict(collections.Counter(r['screen'] for r in views).most_common()),
+        'hours_utc': {h: hours[h] for h in sorted(hours)},
+        'pages': page_rows,
+        'note': f'Counts of anonymous claims: anyone can write to the lanes, so treat them as indicative. Referrers and link tags under {MIN} are folded into "other". Bots are counted apart, by the class they declare.',
+    }
+
+
+E = lambda x: html.escape(str(x), quote=True)
+
+
+def _bars(series, width=640, height=120):
+    """An inline SVG bar chart of [(label, value)], no script."""
+    if not series: return '<p>No data yet.</p>'
+    top = max(v for _, v in series) or 1
+    bw = width / len(series)
+    bars = ''.join(f'<rect x="{i * bw + 1:.1f}" y="{height - 18 - (v / top) * (height - 30):.1f}" width="{max(bw - 2, 1):.1f}" height="{(v / top) * (height - 30):.1f}" fill="currentColor" opacity="0.75"><title>{E(l)}: {v}</title></rect>'
+                   for i, (l, v) in enumerate(series))
+    labels = ''.join(f'<text x="{i * bw + bw / 2:.1f}" y="{height - 4}" font-size="9" text-anchor="middle">{E(l)}</text>'
+                     for i, (l, _) in enumerate(series) if len(series) <= 31 and (i % max(1, len(series) // 10) == 0))
+    return f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" aria-label="bar chart">{bars}{labels}</svg>'
+
+
+def _table(head, rows):
+    return '<table><thead><tr>' + ''.join(f'<th>{E(h)}</th>' for h in head) + '</tr></thead><tbody>' + \
+        ''.join('<tr>' + ''.join(f'<td>{E(c) if c is not None else ""}</td>' for c in r) + '</tr>' for r in rows) + '</tbody></table>'
+
+
+def render(days, site, stamp):
+    """The report vault's index.html: the last 30 days and the latest day in detail. Static, no script."""
+    days = sorted(days, key=lambda d: d['day'])
+    last = days[-1] if days else None
+    css = ('body{font:15px/1.5 system-ui,sans-serif;max-width:960px;margin:0 auto;padding:16px;color:#1d1d1f;background:#fff}'
+           'h1{font-size:1.4em}h2{font-size:1.1em;margin-top:1.6em}table{border-collapse:collapse;width:100%;font-size:13px}'
+           'td,th{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left;vertical-align:top}th{background:#f4f4f6}'
+           '.k{display:inline-block;margin:0 1.2em .6em 0}.k b{font-size:1.4em;display:block}.dim{color:#666;font-size:13px}'
+           'svg{color:#2a62c9}.wrap{overflow-x:auto}'
+           '@media (prefers-color-scheme:dark){body{background:#151517;color:#eee}th{background:#26262a}td,th{border-color:#333}.dim{color:#aaa}svg{color:#7aa7ff}}')
+    out = [f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+           f'<title>Readers of {E(site)}</title><style>{css}</style></head><body>',
+           f'<h1>Readers of {E(site)}</h1><p class="dim">Built {E(stamp)} from the sealed, anonymous notes sg-obs sends (opening and leaving a page). '
+           'No IP address, cookie or identifier that outlives a page load is collected. Counts are indicative: the lanes are public, so anyone can write a note.</p>']
+    recent = days[-30:]
+    out.append('<h2>Page views, last 30 days</h2>' + _bars([(d['day'][5:], d['totals']['views']) for d in recent]))
+    out.append('<div class="wrap">' + _table(['Day', 'Views', 'Reads', 'Page loads', 'Median seconds visible', 'Bot views'],
+               [(d['day'], d['totals']['views'], d['totals']['reads'], d['totals']['page_loads'], d['totals']['median_visible_s'],
+                 sum(d['totals']['bots'].values())) for d in reversed(recent)]) + '</div>')
+    if last:
+        t = last['totals']
+        out.append(f'<h2>{E(last["day"])} in detail</h2>')
+        out.append(''.join(f'<span class="k"><b>{E(v)}</b>{E(k)}</span>' for k, v in
+                           (('views', t['views']), ('reads', t['reads']), ('page loads', t['page_loads']), ('median seconds visible', t['median_visible_s'] or 0))))
+        out.append('<h2>Hours (UTC)</h2>' + _bars(sorted(last['hours_utc'].items())))
+        out.append('<h2>Pages</h2><div class="wrap">' + _table(['Page', 'Views', 'Reads', 'Median seconds', 'Median share read', 'Median scroll', 'Sections read', 'Usefulness (1 to 5)', 'Declined'],
+                   [(p['path'], p['views'], p['reads'], p['median_visible_s'], p['median_read'], p['median_scroll'],
+                     ', '.join(f'{k} {v}' for k, v in list(p['sections_read'].items())[:8]), ', '.join(f'{k}: {v}' for k, v in p['useful'].items()),
+                     ', '.join(f'{k} {v}' for k, v in p['declined'].items())) for p in last['pages'][:200]]) + '</div>')
+        s = last['sources']
+        out.append('<h2>Where readers came from</h2>' + _table(['Source', 'Views'], [('direct or unknown', s['direct']), ('another page of this site', s['internal'])] + list(s['other_sites'].items())))
+        if last['via']: out.append('<h2>Link tags</h2>' + _table(['Tag', 'Views'], list(last['via'].items())))
+        out.append('<h2>Screens</h2>' + _table(['Screen', 'Views'], list(last['screens'].items())))
+        if last['totals']['bots']: out.append('<h2>Declared bots (not in the counts above)</h2>' + _table(['Class', 'Views'], list(last['totals']['bots'].items())))
+        out.append(f'<p class="dim">{E(last["note"])}</p>')
+    out.append('<p class="dim">The data for each day is in days/&lt;day&gt;.json in this vault. Made by Site__Template__Observability.</p></body></html>')
+    return '\n'.join(out)
+
+
+def day_of(at):
+    return at[:10]
+
+
+def dumps(obj):
+    return json.dumps(obj, indent=1, ensure_ascii=False, sort_keys=False) + '\n'

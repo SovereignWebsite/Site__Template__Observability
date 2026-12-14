@@ -1,0 +1,19 @@
+# What a site says about sg-obs: plain-language text for the meter and about pages
+
+Copy, adjust the site name, and keep it true: if a site changes what sg-obs sends, it changes this text in the same commit.
+
+## For the meter page (newsroom.sgit.ai/meter/), a short section
+
+### What this site counts
+
+This site counts how its pages are read, without cookies and without knowing who you are. When you open a page, your browser sends one note; when you leave it, one more. The notes say which page, which site you came from (the site's name only, not the page), whether the screen is a phone, tablet or desktop, how many seconds the page was in front of you, how far down you scrolled, and, if you use the reading meter, the share you read, which sections you read, your usefulness rating and any reason you gave for not paying. They never include your balance, what you paid, your personas or your reading history.
+
+Each note is sealed in your browser to our key before it leaves, and dropped into a write-only box in an encrypted vault. Nobody but us can open it. A random number links the two notes of one page visit; it is never stored and is gone when you leave the page, so nothing links one visit to the next. We never see your IP address (the vault host does, as any site your browser talks to does), and no other company is involved.
+
+If your browser sends Do Not Track or Global Privacy Control, nothing is sent. You can also pause it on this device: <span data-sg-obs-switch></span>
+
+What we do with it: a daily report of page views and reading, as counts, read by Dinis Cruz and the agents he names. [How it works](https://github.com/SovereignWebsite/Site__Template__Observability).
+
+## For the about page, two sentences
+
+This site counts page views and how pages are read, without cookies and without knowing who you are: each page you open sends two short notes, sealed in your browser and readable only by us, and Do Not Track or Global Privacy Control turns it off. The details, and a switch to pause it, are on [the meter page](../meter/#what-this-site-counts).
