@@ -1,5 +1,5 @@
 {
- "about": "sg-obs public config for health.sovereignweb.site (cl-1.observability@dinis, 15 December 2026). Public on purpose: each append token can only write to its lane, and the key can only encrypt. Inline it in a <script type=\"application/json\" id=\"sg-obs-config\"> next to client/v1.3.1/sg-obs.js. Never put a read key, a vault key or the enum key here. Private report vault (Dinis Cruz, 15 Dec 2026: same conditions as My Knee Score).",
+ "about": "sg-obs public config for health.sovereignweb.site (cl-1.observability@dinis, 15 December 2026). Public on purpose: each append token can only write to its lane, and the key can only encrypt. Inline it in a <script type=\"application/json\" id=\"sg-obs-config\"> next to client/v1.4.0/sg-obs.js. Never put a read key, a vault key or the enum key here. Private report vault (Dinis Cruz, 15 Dec 2026: same conditions as My Knee Score).",
  "enabled": false,
  "site": "health.sovereignweb.site",
  "hosts": [
@@ -27,5 +27,6 @@
  "privacy_url": "/privacy/",
  "event_cap": 20,
  "country": true,
- "visitor": false
+ "visitor": true,
+ "visitor_days": 30
 }

@@ -29,5 +29,6 @@
  "panel_label": "What this page sent",
  "country": true,
  "visitor": true,
- "visitor_key": "sg.obs.vid"
+ "visitor_key": "sg.obs.vid",
+ "visitor_days": 30
 }

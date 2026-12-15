@@ -9,6 +9,7 @@ The repository was created by cl-1.infra on 14 December 2026; the template moved
 | Path | What |
 |---|---|
 | `client/v1.1.0/sg-obs.js` | The current snippet (no dependencies): `view` and `read` notes per page load, named usage events (`SGObs.event(name, value)`), and a transparency panel that shows the reader every note exactly as it was before sealing. |
+| `client/v1.4.0/sg-obs.js` | v1.3.1 with the visitor id stored as {id, made}, replaced after `visitor_days` (default 30), and deleted whenever Do Not Track or Global Privacy Control is seen; the switch states the lifetime. |
 | `client/v1.3.1/sg-obs.js` | v1.3.0 with corrected wording: with the visitor id on, notes are pseudonymous and the switch text says so. |
 | `client/v1.3.0/sg-obs.js` | v1.2.0 plus an opt-in random (pseudonymous) visitor id ("visitor": true): random, kept in localStorage, sent as `vid`, so returning visitors can be counted. |
 | `client/v1.2.0/sg-obs.js` | v1.1.0 plus an opt-in `country` ("country": true): a two-letter code estimated in the browser from its own time zone, using a table built from the IANA time zone database by `tools/tz_table.py`. Only the code leaves the browser. |
@@ -52,7 +53,7 @@ Dinis Cruz, 15 December 2026, 19:03Z (typed in cl-1.health.conductor's session, 
 - Never made with Do Not Track or Global Privacy Control, while paused, or on a copy of the site that does not count. Pause deletes it. Clearing the site's data, a private window or another browser gives a new one.
 - The panel shows it in each note. The report counts unique, new and returning visitors (returning: the id was seen on an earlier day while raw rows are kept); it never lists an id.
 - This is the one exception to "no identifier that outlives a page load", and only for sites that turn it on and say so on their privacy page. With it on, notes are pseudonymous, not anonymous (cl-1.google.dev's review): v1.3.1 says so to the reader.
-- A lasting id in the browser's storage falls under UK and EU device-storage rules (PECR, ePrivacy): whether consent or an exemption applies is Dinis's decision before a site turns it on. Until he decides, the health sites' site.json has `"visitor": false`.
+- A lasting id in the browser's storage falls under UK and EU device-storage rules (PECR, ePrivacy). Dinis decided on 15 December 2026, 22:08Z (in cl-1.health.conductor's session): "Add the visitor id to the policy, since we're not capturing any sensitive data". So the health sites turn it on with v1.4.0, disclosed on their privacy pages, with Semgrep's conditions: a stated lifetime with rotation (30 days) and no stored id under Do Not Track or Global Privacy Control.
 
 ## The report
 
