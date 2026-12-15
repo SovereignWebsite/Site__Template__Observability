@@ -3,6 +3,7 @@
 import os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import json
 import obs_lib as L
 
 S = {'example.org'}
@@ -32,6 +33,8 @@ check('an event with free text is refused', L.clean(dict(V, type='event', name='
 check('an event without a name is refused', L.clean(dict(V, type='event'), S) is None)
 check('a country code passes', L.clean(dict(V, country='PT'), S)['country'] == 'PT')
 check('a country that is not a code is dropped', 'country' not in L.clean(dict(V, country='Portugal'), S))
+check('a visitor id passes', L.clean(dict(V, vid='0123456789abcdef'), S)['vid'] == '0123456789abcdef')
+check('a visitor id that is not 16 hex is dropped', 'vid' not in L.clean(dict(V, vid='user@example.com'), S))
 rows = []
 for i in range(7):
     pv = f'{i:08x}'
@@ -49,6 +52,9 @@ check('aggregate leaves its input rows unchanged', all('agent' not in r for r in
 check('rare referrers fold into other', d['sources']['other_sites'] == {'news.ycombinator.com': 7, 'other': 1})
 check('reads of 10 s or more are counted', d['totals']['reads_10s'] == 7)
 check('countries are counted, not folded', d['countries'] == {'unknown': 8})
+dv = L.aggregate([dict(L.clean(dict(V, pv='0000000a', vid='aaaaaaaaaaaaaaaa'), S), _at='2026-12-14T09:00Z'), dict(L.clean(dict(V, pv='0000000b', vid='bbbbbbbbbbbbbbbb', path='/b.html'), S), _at='2026-12-14T09:00Z'), dict(L.clean(dict(V, pv='0000000c', vid='aaaaaaaaaaaaaaaa', path='/c.html'), S), _at='2026-12-14T10:00Z')], '2026-12-14', 'example.org', {'aaaaaaaaaaaaaaaa'})
+check('visitors: unique, new and returning', dv['visitors'] == {'unique': 2, 'returning': 1, 'new': 1, 'views_without_id': 0})
+check('no visitor id in the report', 'aaaaaaaaaaaaaaaa' not in json.dumps(dv) and 'aaaaaaaaaaaaaaaa' not in L.render([dv], 'example.org', 'now'))
 check('usage events are counted', d['events'] == {'by_name': {'quiz.started': 1, 'drive.read': 1}, 'by_value': {'drive.read = 1-3s': 1}})
 check('events do not count as views', d['totals']['views'] == 8)
 check('sections read are counted', d['pages'][0]['sections_read'] == {'intro': 7, 'one': 7})

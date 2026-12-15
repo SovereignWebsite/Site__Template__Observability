@@ -14,6 +14,7 @@ RE_TAG = re.compile(r'^[a-z0-9._-]{1,40}$')
 RE_VER = re.compile(r'^[A-Za-z0-9._-]{1,20}$')
 RE_SEC = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 RE_REASON = re.compile(r'^[a-z_-]{1,30}$')
+RE_VID = re.compile(r'^[0-9a-f]{16}$')
 RE_CC = re.compile(r'^[A-Z]{2}$')
 RE_NAME = re.compile(r'^[a-z][a-z0-9_.-]{0,39}$')
 RE_VALUE = re.compile(r'^[a-z0-9_.-]{1,24}$')
@@ -41,6 +42,7 @@ def clean(ev, sites):
     if isinstance(ev.get('via'), str) and RE_TAG.match(ev['via']): out['via'] = ev['via']
     if ev.get('agent') in AGENTS: out['agent'] = ev['agent']
     if isinstance(ev.get('country'), str) and RE_CC.match(ev['country']): out['country'] = ev['country']   # v1.2.0: from the browser's time zone
+    if isinstance(ev.get('vid'), str) and RE_VID.match(ev['vid']): out['vid'] = ev['vid']   # v1.3.0: anonymous visitor id, random, kept in the browser
     if ev['type'] == 'event':
         if not isinstance(ev.get('name'), str) or not RE_NAME.match(ev['name']): return None
         out['name'] = ev['name']
@@ -84,8 +86,9 @@ def _median(xs):
     return round(statistics.median(xs), 2) if xs else None
 
 
-def aggregate(rows, day, site):
-    """One day's report from that day's clean rows (each with '_at'). Counts only; no row, no page-load id."""
+def aggregate(rows, day, site, earlier_vids=frozenset()):
+    """One day's report from that day's clean rows (each with '_at'). Counts only; no row, no page-load id, no visitor id.
+    earlier_vids: visitor ids seen on earlier days, to count returning visitors."""
     seen, uniq = set(), []
     for r in (dict(x) for x in rows):                                     # one view and one read per page load at most
         k = (r['pv'], r['type'], r['path']) if r['type'] != 'event' else ('event', r.get('_f') or id(r))
@@ -119,6 +122,9 @@ def aggregate(rows, day, site):
     evs = [r for r in people if r['type'] == 'event']
     ev_names = collections.Counter(r['name'] for r in evs)
     ev_values = collections.Counter(f"{r['name']} = {r['value']}" for r in evs if 'value' in r)
+    vids = {r['vid'] for r in people if 'vid' in r}
+    visitors = {'unique': len(vids), 'returning': len(vids & set(earlier_vids)), 'new': len(vids - set(earlier_vids)),
+                'views_without_id': sum(1 for r in views if 'vid' not in r)}
     refs = collections.Counter(r['ref'] for r in views if r['ref'] not in ('', 'self'))
     hours = collections.Counter(r['_at'][11:13] for r in views if r.get('_at'))
     return {
@@ -128,6 +134,7 @@ def aggregate(rows, day, site):
         'sources': {'direct': sum(1 for r in views if r['ref'] == ''), 'internal': sum(1 for r in views if r['ref'] == 'self'),
                     'other_sites': _fold(refs)},
         'via': _fold(collections.Counter(r['via'] for r in views if 'via' in r)),
+        'visitors': visitors,
         'countries': dict(collections.Counter(r.get('country', 'unknown') for r in views).most_common()),   # not folded (Dinis, 15 Dec 2026)
         'screens': dict(collections.Counter(r['screen'] for r in views).most_common()),
         'hours_utc': {h: hours[h] for h in sorted(hours)},
@@ -191,6 +198,8 @@ def render(days, site, stamp):
         ev = last.get('events') or {}
         if ev.get('by_name'): out.append('<h2>Usage events</h2>' + _table(['Event', 'Count'], list(ev['by_name'].items())) + (_table(['Event = value', 'Count'], list(ev['by_value'].items())) if ev.get('by_value') else ''))
         if last['via']: out.append('<h2>Link tags</h2>' + _table(['Tag', 'Views'], list(last['via'].items())))
+        vs = last.get('visitors') or {}
+        if vs.get('unique'): out.append('<h2>Visitors (anonymous ids kept in the browser)</h2>' + _table(['Visitors', 'Count'], [('unique', vs['unique']), ('new', vs['new']), ('returning (seen on an earlier day)', vs['returning']), ('views from browsers without an id', vs['views_without_id'])]))
         if any(k != 'unknown' for k in last.get('countries', {})): out.append('<h2>Countries (estimated from the browser\'s time zone)</h2>' + _table(['Country', 'Views'], list(last['countries'].items())))
         out.append('<h2>Screens</h2>' + _table(['Screen', 'Views'], list(last['screens'].items())))
         if last['totals']['bots']: out.append('<h2>Declared bots (not in the counts above)</h2>' + _table(['Class', 'Views'], list(last['totals']['bots'].items())))

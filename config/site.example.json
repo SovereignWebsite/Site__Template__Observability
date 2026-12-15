@@ -27,5 +27,7 @@
  "about_url": "/privacy.html#counting",
  "privacy_url": "/privacy.html",
  "panel_label": "What this page sent",
- "country": true
+ "country": true,
+ "visitor": true,
+ "visitor_key": "sg.obs.vid"
 }

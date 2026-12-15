@@ -125,11 +125,20 @@ def main():
     today = t0.strftime('%Y-%m-%d')
     touched |= {today, (t0 - datetime.timedelta(days=1)).strftime('%Y-%m-%d')}
     days_dir = os.path.join(rep, 'days'); os.makedirs(days_dir, exist_ok=True)
+    def vids_before(day):                               # v1.3.0: visitor ids seen on earlier days, for returning visitors
+        out = set()
+        for fn in os.listdir(ev_dir):
+            if fn.endswith('.jsonl') and fn[:10] < day:
+                for l in open(os.path.join(ev_dir, fn)):
+                    if '"vid"' in l:
+                        try: out.add(json.loads(l)['vid'])
+                        except Exception: pass
+        return out
     for day in sorted(touched):
         p = os.path.join(ev_dir, f'{day}.jsonl')
         day_rows = [json.loads(l) for l in open(p)] if os.path.exists(p) else []
         if not day_rows and not os.path.exists(os.path.join(days_dir, f'{day}.json')) and day != today: continue
-        with open(os.path.join(days_dir, f'{day}.json'), 'w') as fh: fh.write(obs_lib.dumps(obs_lib.aggregate(day_rows, day, site)))
+        with open(os.path.join(days_dir, f'{day}.json'), 'w') as fh: fh.write(obs_lib.dumps(obs_lib.aggregate(day_rows, day, site, vids_before(day))))
     days = [json.load(open(os.path.join(days_dir, f))) for f in sorted(os.listdir(days_dir)) if f.endswith('.json')]
     with open(os.path.join(rep, 'index.html'), 'w') as fh: fh.write(obs_lib.render(days, site, stamp))
     with open(os.path.join(rep, 'latest.json'), 'w') as fh:
