@@ -23,8 +23,8 @@
  },
  "cap": 4,
  "pause_key": "sg.obs.off",
- "about_url": "/privacy.html#counting",
- "privacy_url": "/privacy.html",
+ "about_url": "/privacy/#counting",
+ "privacy_url": "/privacy/",
  "event_cap": 20,
  "country": true
 }
