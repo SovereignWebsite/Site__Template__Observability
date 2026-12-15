@@ -27,6 +27,9 @@ check('bad section ids are dropped', r['sections'] == {'read': ['intro', 'one'],
 check('the meter keeps rating and reason only', r['meter'] == {'useful': 4, 'declined': 'clickbait'})
 check('a share over 1 is dropped', 'scroll' not in L.clean(dict(R, scroll=3), S))
 check('received() reads the file id', L.received('1797204735805_ab.enc') == '2026-12-13T23:32Z')
+check('an event passes', L.clean(dict(V, type='event', name='quiz.finished', value='1-3s'), S) == dict(V, type='event', name='quiz.finished', value='1-3s'))
+check('an event with free text is refused', L.clean(dict(V, type='event', name='quiz.finished', value='My knee hurts'), S) is None)
+check('an event without a name is refused', L.clean(dict(V, type='event'), S) is None)
 rows = []
 for i in range(7):
     pv = f'{i:08x}'
@@ -36,12 +39,15 @@ rows.append(dict(rows[0]))                                   # a duplicate
 rows.append(dict(L.clean(dict(V, pv='ffffffff', agent='googlebot', ref=''), S), _at='2026-12-13T10:00Z'))
 rows.append(dict(L.clean(dict(V, pv='eeeeeeee', ref='rare.example'), S), _at='2026-12-13T10:00Z'))
 rows += [dict(L.clean(dict(V, pv='dddddddd', path=f'/p{i}.html'), S), _at='2026-12-13T11:00Z') for i in range(3)]
+rows += [dict(L.clean(dict(V, pv='cccccccc', type='event', name='quiz.started'), S), _at='2026-12-13T11:00Z'), dict(L.clean(dict(V, pv='cccccccc', type='event', name='drive.read', value='1-3s'), S), _at='2026-12-13T11:00Z')]
 d = L.aggregate(rows, '2026-12-13', 'example.org')
 check('views count people once per page load', d['totals']['views'] == 8 and d['totals']['reads'] == 7)
 check('bots are apart, and a reused page-load id is automation', d['totals']['bots'] == {'reused-id': 3, 'googlebot': 1})
 check('aggregate leaves its input rows unchanged', all('agent' not in r for r in rows if r['pv'] == 'dddddddd'))
 check('rare referrers fold into other', d['sources']['other_sites'] == {'news.ycombinator.com': 7, 'other': 1})
 check('reads of 10 s or more are counted', d['totals']['reads_10s'] == 7)
+check('usage events are counted', d['events'] == {'by_name': {'quiz.started': 1, 'drive.read': 1}, 'by_value': {'drive.read = 1-3s': 1}})
+check('events do not count as views', d['totals']['views'] == 8)
 check('sections read are counted', d['pages'][0]['sections_read'] == {'intro': 7, 'one': 7})
 check('no page-load id in the report', 'a1b2c3d4' not in str(d) and '00000001' not in str(d))
 h = L.render([d], 'example.org', '2026-12-13T12:00Z')

@@ -10,6 +10,8 @@ This site counts how its pages are read, without cookies and without knowing who
 
 Each note is sealed in your browser to our key before it leaves, and dropped into a write-only box in an encrypted vault. Nobody but us can open it. A random number links the two notes of one page visit; it is never stored and is gone when you leave the page, so nothing links one visit to the next. We never see your IP address (the vault host does, as any site your browser talks to does), and no other company is involved.
 
+To see every note this page has sent, exactly as it was before it was sealed, press <span data-sg-obs-panel></span> (it lists them for this page only and keeps nothing). If a site records usage, the notes also say which step was used, such as "quiz finished", never what you entered.
+
 If your browser sends Do Not Track or Global Privacy Control, nothing is sent. You can also pause it on this device: <span data-sg-obs-switch></span>
 
 What we do with it: a daily report of page views and reading, as counts, read by Dinis Cruz and the agents he names. [How it works](https://github.com/SovereignWebsite/Site__Template__Observability).

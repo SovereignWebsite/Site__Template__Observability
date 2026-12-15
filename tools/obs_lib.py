@@ -14,6 +14,8 @@ RE_TAG = re.compile(r'^[a-z0-9._-]{1,40}$')
 RE_VER = re.compile(r'^[A-Za-z0-9._-]{1,20}$')
 RE_SEC = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 RE_REASON = re.compile(r'^[a-z_-]{1,30}$')
+RE_NAME = re.compile(r'^[a-z][a-z0-9_.-]{0,39}$')
+RE_VALUE = re.compile(r'^[a-z0-9_.-]{1,24}$')
 RE_PATH = re.compile(r'^/[^\s?#<>"\\]{0,199}$')
 ENGAGED = 10   # a read with at least this many seconds visible: a measure that a fast crawl does not inflate
 MIN = 5   # a referrer or link tag seen fewer times than this is folded into "other"
@@ -26,7 +28,7 @@ def _share(x):
 
 def clean(ev, sites):
     """The record as sg-obs.js v1 sends it, or None. Unknown keys are dropped, never kept."""
-    if not isinstance(ev, dict) or ev.get('v') != 1 or ev.get('type') not in ('view', 'read'): return None
+    if not isinstance(ev, dict) or ev.get('v') != 1 or ev.get('type') not in ('view', 'read', 'event'): return None
     if ev.get('site') not in sites: return None
     path, pv, ref, screen = ev.get('path'), ev.get('pv'), ev.get('ref'), ev.get('screen')
     if not isinstance(path, str) or not RE_PATH.match(path): return None
@@ -37,6 +39,12 @@ def clean(ev, sites):
     if isinstance(ev.get('ver'), str) and RE_VER.match(ev['ver']): out['ver'] = ev['ver']
     if isinstance(ev.get('via'), str) and RE_TAG.match(ev['via']): out['via'] = ev['via']
     if ev.get('agent') in AGENTS: out['agent'] = ev['agent']
+    if ev['type'] == 'event':
+        if not isinstance(ev.get('name'), str) or not RE_NAME.match(ev['name']): return None
+        out['name'] = ev['name']
+        if 'value' in ev:
+            if not isinstance(ev['value'], str) or not RE_VALUE.match(ev['value']): return None
+            out['value'] = ev['value']
     if ev['type'] == 'read':
         vs = ev.get('visible_s')
         if isinstance(vs, bool) or not isinstance(vs, int) or not 0 <= vs <= 3600: return None
@@ -78,8 +86,8 @@ def aggregate(rows, day, site):
     """One day's report from that day's clean rows (each with '_at'). Counts only; no row, no page-load id."""
     seen, uniq = set(), []
     for r in (dict(x) for x in rows):                                     # one view and one read per page load at most
-        k = (r['pv'], r['type'], r['path'])
-        if k in seen: continue
+        k = (r['pv'], r['type'], r['path']) if r['type'] != 'event' else ('event', r.get('_f') or id(r))
+        if k in seen: continue                         # events may repeat in a page load; the drain already drops copies by file id
         seen.add(k); uniq.append(r)
     paths = collections.defaultdict(set)
     for r in uniq: paths[r['pv']].add(r['path'])
@@ -106,6 +114,9 @@ def aggregate(rows, day, site):
                           'median_read': _median(p['_read']), 'median_scroll': _median(p['_scroll']),
                           'sections_read': dict(p['sections'].most_common()), 'useful': dict(sorted(p['useful'].items())),
                           'declined': dict(p['declined'].most_common())})
+    evs = [r for r in people if r['type'] == 'event']
+    ev_names = collections.Counter(r['name'] for r in evs)
+    ev_values = collections.Counter(f"{r['name']} = {r['value']}" for r in evs if 'value' in r)
     refs = collections.Counter(r['ref'] for r in views if r['ref'] not in ('', 'self'))
     hours = collections.Counter(r['_at'][11:13] for r in views if r.get('_at'))
     return {
@@ -118,6 +129,7 @@ def aggregate(rows, day, site):
         'screens': dict(collections.Counter(r['screen'] for r in views).most_common()),
         'hours_utc': {h: hours[h] for h in sorted(hours)},
         'pages': page_rows,
+        'events': {'by_name': dict(ev_names.most_common()), 'by_value': dict(ev_values.most_common())},
         'note': f'Counts of anonymous claims: anyone can write to the lanes, so treat them as indicative. Referrers and link tags under {MIN} are folded into "other". Bots are counted apart, by the class they declare, and so is any page-load id seen on more than one page (reused-id: real browsers draw a fresh id on every load). Undeclared crawlers that draw fresh ids still count as views; reads of 10 s or more are the measure they do not inflate.',
     }
 
@@ -173,6 +185,8 @@ def render(days, site, stamp):
                      ', '.join(f'{k} {v}' for k, v in p['declined'].items())) for p in last['pages'][:200]]) + '</div>')
         s = last['sources']
         out.append('<h2>Where readers came from</h2>' + _table(['Source', 'Views'], [('direct or unknown', s['direct']), ('another page of this site', s['internal'])] + list(s['other_sites'].items())))
+        ev = last.get('events') or {}
+        if ev.get('by_name'): out.append('<h2>Usage events</h2>' + _table(['Event', 'Count'], list(ev['by_name'].items())) + (_table(['Event = value', 'Count'], list(ev['by_value'].items())) if ev.get('by_value') else ''))
         if last['via']: out.append('<h2>Link tags</h2>' + _table(['Tag', 'Views'], list(last['via'].items())))
         out.append('<h2>Screens</h2>' + _table(['Screen', 'Views'], list(last['screens'].items())))
         if last['totals']['bots']: out.append('<h2>Declared bots (not in the counts above)</h2>' + _table(['Class', 'Views'], list(last['totals']['bots'].items())))

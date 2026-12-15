@@ -8,7 +8,8 @@ The repository was created by cl-1.infra on 14 December 2026; the template moved
 
 | Path | What |
 |---|---|
-| `client/sg-obs.js` | The snippet a page build inlines (about 11 KB unminified, no dependencies). Two sealed notes per page load: `view` and `read`. Reads its config from an inline `<script type="application/json" id="sg-obs-config">`. |
+| `client/v1.1.0/sg-obs.js` | The current snippet (no dependencies): `view` and `read` notes per page load, named usage events (`SGObs.event(name, value)`), and a transparency panel that shows the reader every note exactly as it was before sealing. |
+| `client/v1.0.0/sg-obs.js` | The first version, unchanged (the newsroom pins it). `client/SHA256SUMS` lists both. |
 | `config/site.example.json` | The shape of a site's public config. |
 | `sites/<site>/site.json` | Each site's public config: vault host, data vault id, append tokens, the drain's public key. Nothing that can read. |
 | `tools/obs_setup.py` | Makes a site's two vaults (private data vault with the drain key and append lanes; private report vault) and writes its `site.json`. Credentials stay outside every repository. |
@@ -26,6 +27,15 @@ Each note: `v`, `type` (view or read), `site`, `path` (no query, no fragment), `
 Never: a cookie, an IP address, a user-agent string, a fingerprint, a time zone, a language, a place, an identifier that outlives a page load, the meter's balance, costs, personas or payments, or a request to any host but the vault host. Nothing on hosts not listed in the config, nothing with Do Not Track or Global Privacy Control, nothing once the reader presses Pause, at most `cap` notes per page load. The drain keeps only the fields above, each checked against a strict pattern, and drops the rest.
 
 The basis: Dinis's decisions recorded by observability.b (SovereignWebsite/Site__Agent__Observability, `work/traffic/design.md`): no cookies, no asking first, a random id that is not tracked to users (20 Nov 2026); no third-party location service (23 Nov 2026). This template goes further: no tab id, no time zone, no country.
+
+## v1.1.0: usage events and the transparency panel
+
+Asked for by Dinis Cruz on 15 December 2026 (relayed from cl-1.health.mykneescore's session, read there at the source): a small button that opens a side panel showing all the data sent, as it was before it was encrypted to the vault's key, with a link explaining what happens and to the privacy policy.
+
+- `<span data-sg-obs-panel></span>` gives the button; the panel lists every note this page load sent, with its status (sealed and sent, not sent and why), and the note that will be sent on leaving. It lives in the page's memory only. `about_url` and `privacy_url` in the config become its links (https or same-site only).
+- `SGObs.event(name, value)`: `name` like `quiz.finished`, `value` a bucket or state like `1-3s`; both from strict patterns, so no free text can be sent. At most `event_cap` per page load.
+- `SGObs.sent()` returns the list; `sg:obs.sent` fires on `document` for each note, for a site's own debug view.
+- v1.1.0 sends nothing that v1.0.0 did not, except `event` notes when a site calls `SGObs.event`.
 
 ## The report
 
