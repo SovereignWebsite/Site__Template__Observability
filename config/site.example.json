@@ -26,5 +26,6 @@
  "event_cap": 20,
  "about_url": "/privacy.html#counting",
  "privacy_url": "/privacy.html",
- "panel_label": "What this page sent"
+ "panel_label": "What this page sent",
+ "country": true
 }

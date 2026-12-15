@@ -9,6 +9,7 @@ The repository was created by cl-1.infra on 14 December 2026; the template moved
 | Path | What |
 |---|---|
 | `client/v1.1.0/sg-obs.js` | The current snippet (no dependencies): `view` and `read` notes per page load, named usage events (`SGObs.event(name, value)`), and a transparency panel that shows the reader every note exactly as it was before sealing. |
+| `client/v1.2.0/sg-obs.js` | v1.1.0 plus an opt-in `country` ("country": true): a two-letter code estimated in the browser from its own time zone, using a table built from the IANA time zone database by `tools/tz_table.py`. Only the code leaves the browser. |
 | `client/v1.0.0/sg-obs.js` | The first version, unchanged (the newsroom pins it). `client/SHA256SUMS` lists both. |
 | `config/site.example.json` | The shape of a site's public config. |
 | `sites/<site>/site.json` | Each site's public config: vault host, data vault id, append tokens, the drain's public key. Nothing that can read. |
@@ -36,6 +37,10 @@ Asked for by Dinis Cruz on 15 December 2026 (relayed from cl-1.health.mykneescor
 - `SGObs.event(name, value)`: `name` like `quiz.finished`, `value` a bucket or state like `1-3s`; both from strict patterns, so no free text can be sent. At most `event_cap` per page load.
 - `SGObs.sent()` returns the list; `sg:obs.sent` fires on `document` for each note, for a site's own debug view.
 - v1.1.0 sends nothing that v1.0.0 did not, except `event` notes when a site calls `SGObs.event`.
+
+## v1.2.0: country from the browser's time zone
+
+Dinis Cruz, 15 December 2026 (typed in cl-1.health.conductor's session, read there at the source): "Capture that country from the browser. Browser's time, and I don't think we need to merge ... we just captured that in our privacy policy". So: opt-in per site; only the ISO code is sent; a zone not in the table (such as UTC) sends none; the report lists countries in full, not folded; the site's privacy page says so. It is an estimate from the device's clock settings, not a location.
 
 ## The report
 

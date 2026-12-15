@@ -14,6 +14,7 @@ RE_TAG = re.compile(r'^[a-z0-9._-]{1,40}$')
 RE_VER = re.compile(r'^[A-Za-z0-9._-]{1,20}$')
 RE_SEC = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
 RE_REASON = re.compile(r'^[a-z_-]{1,30}$')
+RE_CC = re.compile(r'^[A-Z]{2}$')
 RE_NAME = re.compile(r'^[a-z][a-z0-9_.-]{0,39}$')
 RE_VALUE = re.compile(r'^[a-z0-9_.-]{1,24}$')
 RE_PATH = re.compile(r'^/[^\s?#<>"\\]{0,199}$')
@@ -39,6 +40,7 @@ def clean(ev, sites):
     if isinstance(ev.get('ver'), str) and RE_VER.match(ev['ver']): out['ver'] = ev['ver']
     if isinstance(ev.get('via'), str) and RE_TAG.match(ev['via']): out['via'] = ev['via']
     if ev.get('agent') in AGENTS: out['agent'] = ev['agent']
+    if isinstance(ev.get('country'), str) and RE_CC.match(ev['country']): out['country'] = ev['country']   # v1.2.0: from the browser's time zone
     if ev['type'] == 'event':
         if not isinstance(ev.get('name'), str) or not RE_NAME.match(ev['name']): return None
         out['name'] = ev['name']
@@ -126,6 +128,7 @@ def aggregate(rows, day, site):
         'sources': {'direct': sum(1 for r in views if r['ref'] == ''), 'internal': sum(1 for r in views if r['ref'] == 'self'),
                     'other_sites': _fold(refs)},
         'via': _fold(collections.Counter(r['via'] for r in views if 'via' in r)),
+        'countries': dict(collections.Counter(r.get('country', 'unknown') for r in views).most_common()),   # not folded (Dinis, 15 Dec 2026)
         'screens': dict(collections.Counter(r['screen'] for r in views).most_common()),
         'hours_utc': {h: hours[h] for h in sorted(hours)},
         'pages': page_rows,
@@ -188,6 +191,7 @@ def render(days, site, stamp):
         ev = last.get('events') or {}
         if ev.get('by_name'): out.append('<h2>Usage events</h2>' + _table(['Event', 'Count'], list(ev['by_name'].items())) + (_table(['Event = value', 'Count'], list(ev['by_value'].items())) if ev.get('by_value') else ''))
         if last['via']: out.append('<h2>Link tags</h2>' + _table(['Tag', 'Views'], list(last['via'].items())))
+        if any(k != 'unknown' for k in last.get('countries', {})): out.append('<h2>Countries (estimated from the browser\'s time zone)</h2>' + _table(['Country', 'Views'], list(last['countries'].items())))
         out.append('<h2>Screens</h2>' + _table(['Screen', 'Views'], list(last['screens'].items())))
         if last['totals']['bots']: out.append('<h2>Declared bots (not in the counts above)</h2>' + _table(['Class', 'Views'], list(last['totals']['bots'].items())))
         out.append(f'<p class="dim">{E(last["note"])}</p>')

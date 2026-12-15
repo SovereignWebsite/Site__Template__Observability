@@ -30,6 +30,8 @@ check('received() reads the file id', L.received('1797204735805_ab.enc') == '202
 check('an event passes', L.clean(dict(V, type='event', name='quiz.finished', value='1-3s'), S) == dict(V, type='event', name='quiz.finished', value='1-3s'))
 check('an event with free text is refused', L.clean(dict(V, type='event', name='quiz.finished', value='My knee hurts'), S) is None)
 check('an event without a name is refused', L.clean(dict(V, type='event'), S) is None)
+check('a country code passes', L.clean(dict(V, country='PT'), S)['country'] == 'PT')
+check('a country that is not a code is dropped', 'country' not in L.clean(dict(V, country='Portugal'), S))
 rows = []
 for i in range(7):
     pv = f'{i:08x}'
@@ -46,6 +48,7 @@ check('bots are apart, and a reused page-load id is automation', d['totals']['bo
 check('aggregate leaves its input rows unchanged', all('agent' not in r for r in rows if r['pv'] == 'dddddddd'))
 check('rare referrers fold into other', d['sources']['other_sites'] == {'news.ycombinator.com': 7, 'other': 1})
 check('reads of 10 s or more are counted', d['totals']['reads_10s'] == 7)
+check('countries are counted, not folded', d['countries'] == {'unknown': 8})
 check('usage events are counted', d['events'] == {'by_name': {'quiz.started': 1, 'drive.read': 1}, 'by_value': {'drive.read = 1-3s': 1}})
 check('events do not count as views', d['totals']['views'] == 8)
 check('sections read are counted', d['pages'][0]['sections_read'] == {'intro': 7, 'one': 7})
