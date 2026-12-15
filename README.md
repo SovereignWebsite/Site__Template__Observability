@@ -9,7 +9,8 @@ The repository was created by cl-1.infra on 14 December 2026; the template moved
 | Path | What |
 |---|---|
 | `client/v1.1.0/sg-obs.js` | The current snippet (no dependencies): `view` and `read` notes per page load, named usage events (`SGObs.event(name, value)`), and a transparency panel that shows the reader every note exactly as it was before sealing. |
-| `client/v1.3.0/sg-obs.js` | v1.2.0 plus an opt-in anonymous visitor id ("visitor": true): random, kept in localStorage, sent as `vid`, so returning visitors can be counted. |
+| `client/v1.3.1/sg-obs.js` | v1.3.0 with corrected wording: with the visitor id on, notes are pseudonymous and the switch text says so. |
+| `client/v1.3.0/sg-obs.js` | v1.2.0 plus an opt-in random (pseudonymous) visitor id ("visitor": true): random, kept in localStorage, sent as `vid`, so returning visitors can be counted. |
 | `client/v1.2.0/sg-obs.js` | v1.1.0 plus an opt-in `country` ("country": true): a two-letter code estimated in the browser from its own time zone, using a table built from the IANA time zone database by `tools/tz_table.py`. Only the code leaves the browser. |
 | `client/v1.0.0/sg-obs.js` | The first version, unchanged (the newsroom pins it). `client/SHA256SUMS` lists both. |
 | `config/site.example.json` | The shape of a site's public config. |
@@ -43,14 +44,15 @@ Asked for by Dinis Cruz on 15 December 2026 (relayed from cl-1.health.mykneescor
 
 Dinis Cruz, 15 December 2026 (typed in cl-1.health.conductor's session, read there at the source): "Capture that country from the browser. Browser's time, and I don't think we need to merge ... we just captured that in our privacy policy". So: opt-in per site; only the ISO code is sent; a zone not in the table (such as UTC) sends none; the report lists countries in full, not folded; the site's privacy page says so. It is an estimate from the device's clock settings, not a location.
 
-## v1.3.0: an anonymous visitor id, opt-in
+## v1.3.0 and v1.3.1: a random visitor id, opt-in (pseudonymous)
 
 Dinis Cruz, 15 December 2026, 19:03Z (typed in cl-1.health.conductor's session, read there at the source): "we should have a unique identifier for the visitors ... We should not know who they are ... put that into their local storage ... we're not using any cookies ... if they ... are using a different browser, it'll be different, which is okay. They should survive restart ... of the browser."
 
 - With `"visitor": true`, each note carries `vid`: 16 hex characters from `crypto.getRandomValues`, made the first time a note is really sent and kept in localStorage (`visitor_key`, default `sg.obs.vid`). Not derived from the device or the person; not a cookie; per site.
 - Never made with Do Not Track or Global Privacy Control, while paused, or on a copy of the site that does not count. Pause deletes it. Clearing the site's data, a private window or another browser gives a new one.
 - The panel shows it in each note. The report counts unique, new and returning visitors (returning: the id was seen on an earlier day while raw rows are kept); it never lists an id.
-- This is the one exception to "no identifier that outlives a page load", and only for sites that turn it on and say so on their privacy page.
+- This is the one exception to "no identifier that outlives a page load", and only for sites that turn it on and say so on their privacy page. With it on, notes are pseudonymous, not anonymous (cl-1.google.dev's review): v1.3.1 says so to the reader.
+- A lasting id in the browser's storage falls under UK and EU device-storage rules (PECR, ePrivacy): whether consent or an exemption applies is Dinis's decision before a site turns it on. Until he decides, the health sites' site.json has `"visitor": false`.
 
 ## The report
 
