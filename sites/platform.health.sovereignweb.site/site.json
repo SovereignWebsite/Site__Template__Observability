@@ -1,0 +1,32 @@
+{
+ "about": "sg-obs public config for platform.health.sovereignweb.site (cl-1.observability@dinis, 16 December 2026). Public on purpose: each append token can only write to its lane, and the key can only encrypt. Inline it in a <script type=\"application/json\" id=\"sg-obs-config\"> next to client/v1.4.0/sg-obs.js. Never put a read key, a vault key or the enum key here. Private report vault (Dinis Cruz, 16 Dec 2026: yes to sg-obs for each health site when its keeper asks).",
+ "enabled": false,
+ "site": "platform.health.sovereignweb.site",
+ "hosts": [
+  "platform.health.sovereignweb.site"
+ ],
+ "endpoint": "https://dev.send.sgraph.ai",
+ "vault_id": "opsodmk8",
+ "lanes": [
+  "91c0e14ad0866d6fbf62acb0343ba442a7f16299e5330bf67bb6b4f5ba6ea3d0",
+  "08cb1629ecf46f8981a0e1d4876047060039a9ea67eb6591953eee275c20e5d8",
+  "88c63ce9ee1cbb4ba6b80a4444783d4b413bfe4e3c1eb5d663d370cd805e757f",
+  "cab1328b1618f4dd0dfe698bced985561b309bbcf83bed206a920e3bb138d3b3",
+  "b5b8c3973ba0dd5ae7fb3e8ff2907783d192946bd965e59961fb934d00366c94",
+  "ce99a36fc0bd2e6d315fc3e2363d2e729dd7b56c708c2745d358cbf79aea3b58",
+  "3c7dd22b181ced5e603848d86178feb78d89d4f5eafe95e464ce7936c3e99a6c",
+  "7e435e7c668359a44f48ae25c70894756f1fed1f6c0fc05aaa87f10643c21433"
+ ],
+ "recipient": {
+  "fingerprint": "sha256:7bca536890354223",
+  "encrypt": "-----BEGIN PUBLIC KEY-----\nMIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAtVYass9arWG3f5e38CVB\nWtAkhIJKA7GhW9h7dq3z9ZpCaDQboE7rVsLqiJoWhBujjHnu8Qjov8itaeAnNYip\nfcvE/E60C6GAwPnyRCq3yi942PAglhzw8DldN8GQGtJe33AsZCTtQ2EsEVv8dioQ\nlkUGrUTeBRx1xL30wOR59BeThCriItYf/sL9n0JtotFTws/wRiTDcR4fjOxyEfaw\nNOp4EOCvG92LCRNKsfht0DmyE7ksBA4ZCGuk1zWe16TL2T1zZ9y5gotPSycoTegY\nzGu5TC+lRYuuIPknCGRwcc8xm6DF5AF/jMvUqdcS8WFoLQDilPbEq1oArHTdTZna\niPoH3cH239uFw0oHJrDg1WWo4OtxBqzkXLAXJjpD965q5m6+NIuL9xRytdwa50Rk\nxF1FQlEkVhrRpqoKglgbG4O9TT3XlTST/mHy5kwsAJTCqPzAb2Ouvw/yWDAzEdLF\nRlQiXrMJl1q21kFYWEU9rXgXZB6WIERRXk0xjeihmq/5R9f26Wzy80AhWXVChGaQ\nMgCW6k478i6+g8H1PiH1gzZXZGs+1lCTw4AEWOT7qucIkZ2tJpZTBj5v0Z7mwQxb\nWtF2V2Iafolh+qxvNxxsALJu19KOEEXJNWG3lP+e40ObQM47chAFNJB7evUWzipH\nS2DOw2V9qJOrI0XiNg0UPY0CAwEAAQ==\n-----END PUBLIC KEY-----\n"
+ },
+ "cap": 4,
+ "pause_key": "sg.obs.off",
+ "about_url": "/policy/#counting",
+ "privacy_url": "/policy/",
+ "event_cap": 20,
+ "country": true,
+ "visitor": true,
+ "visitor_days": 30
+}
