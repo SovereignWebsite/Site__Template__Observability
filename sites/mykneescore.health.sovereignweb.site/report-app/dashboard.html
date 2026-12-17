@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Readers of My Knee Score</title>
+<style>body{margin:0;background:#f6f5f2;color:#0b0b0b;font:15px/1.5 system-ui,sans-serif}@media (prefers-color-scheme:dark){body{background:#121211;color:#f0efec}}#app{padding:16px}</style>
+</head>
+<body>
+<div id="app">Loading the report…</div>
+<script>
+(async function () {
+  var mount = document.getElementById('app');
+  try {
+    var hasSg = typeof sg !== 'undefined' && sg && sg.loadJs;
+    if (hasSg) await sg.loadJs('app/dashboard.js');
+    else await new Promise(function (ok, no) { var s = document.createElement('script'); s.src = 'app/dashboard.js'; s.onload = ok; s.onerror = function () { no(new Error('app/dashboard.js could not be loaded')); }; document.head.appendChild(s); });
+    await window.MKSDashboard.render({ sg: hasSg ? sg : null, mount: mount });
+  } catch (e) {
+    mount.textContent = 'The report could not be loaded: ' + ((e && (e.code || e.message)) || e) + '. The static report is index.html in this vault.';
+  }
+  try { parent.postMessage({ type: 'sg-app-ready' }, '*'); } catch (e) {}
+})();
+</script>
+</body>
+</html>

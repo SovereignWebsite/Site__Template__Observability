@@ -1,0 +1,8 @@
+{
+ "entry": "dashboard.html",
+ "present": true,
+ "auto_open": true,
+ "title": "Readers of My Knee Score",
+ "hud": { "mode": "minimal" },
+ "permissions": { "fs": { "read": true } }
+}
