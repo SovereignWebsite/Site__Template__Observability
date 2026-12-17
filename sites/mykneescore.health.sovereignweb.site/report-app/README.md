@@ -25,3 +25,13 @@ sealed to the data vault's `inbox/` and push, mark them processed. `tools/obs_dr
 `inbox/` records exactly as the lanes' and removes the inbox files in the same commit, so the browser never changes
 the counts itself. Tested end to end on 17 Dec 2026: 42 records drained by the browser in 26 s, folded by the script
 (42 from inbox/, 0 rejected).
+
+## v0.3.0 and v0.4.0: journeys, and synthetic visitors (17 December 2026)
+
+Dinis Cruz: "Build journeys view"; "can you also add the ability to detect synthetic users (which we also need to add
+which will start going through the entire site)". The Journeys tab draws, from each day's `journeys` (made by
+`tools/obs_lib.py` v1.5, counts only): a flow of page-to-page steps (six columns, "left the site" marked), where visits
+start and end, pages per visit and the most common paths. A visit is one anonymous visitor id's views in order of the
+lane's receive time, split after 30 minutes. "Whose journeys" switches to automated visitors (`automated` in each day:
+their journeys and the pages each class reached), with a coverage table. Our synthetic walker, `tools/obs_walk.mjs`,
+opens every page with `?via=synthetic-<name>`; the drain classes those notes `synthetic` and keeps them apart.

@@ -15,7 +15,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.2.0';
+  var VERSION = '0.4.0';
   var FORK = '/Site__Health__MyKneeScore/';
   var CSS = [
     ':root{color-scheme:light;--bg:#f6f5f2;--surface:#fcfcfb;--line:#e4e2dc;--line2:#d2d0c8;--ink:#0b0b0b;--ink2:#52514e;--ink3:#7a7974;--g1:#2a78d6;--g2:#eb6834;--g3:#8f8d86;--g4:#c9c7bf;--hover:#e9eef8;--map0:#ecebe6}',
@@ -44,8 +44,8 @@
     '.drlink{font-size:.85rem;font-weight:600;color:var(--g1);text-decoration:none;padding:.35rem .6rem;border:1px solid var(--g1);border-radius:8px}.drlink:hover,.drlink:focus{background:var(--hover)}',
     '.empty{color:var(--ink3);font-size:.86rem}footer{margin-top:20px;font-size:.78rem;color:var(--ink3);max-width:86ch}'
   ].join('\n');
-  var PAGES = [['overview', 'Overview'], ['pages', 'Pages'], ['audience', 'Audience'], ['events', 'Events'], ['days', 'Days'], ['method', 'How it is made']];
-  var S = { page: 'overview', pick: {}, site: 'both', latest: null, days: [], world: null };
+  var PAGES = [['overview', 'Overview'], ['journeys', 'Journeys'], ['pages', 'Pages'], ['audience', 'Audience'], ['events', 'Events'], ['days', 'Days'], ['method', 'How it is made']];
+  var S = { page: 'overview', pick: {}, site: 'both', who: 'people', latest: null, days: [], world: null };
   var tip;
 
   function el(tag, attrs) {
@@ -69,11 +69,21 @@
 
   function selected() { var any = Object.keys(S.pick).length; return S.days.filter(function (d) { return !any || S.pick[d.day]; }); }
   function combine(days) {
-    var A = { totals: {}, bots: {}, sources: {}, other: {}, visitors: {}, countries: {}, screens: {}, hours: {}, events: {}, values: {}, pages: {} };
+    var A = { totals: {}, bots: {}, sources: {}, other: {}, visitors: {}, countries: {}, screens: {}, hours: {}, events: {}, values: {}, pages: {},
+      j: { visits: 0, noid: 0, per: {}, entries: {}, exits: {}, steps: {}, paths: {} }, ja: { visits: 0, noid: 0, per: {}, entries: {}, exits: {}, steps: {}, paths: {} }, cover: {} };
     days.forEach(function (d) {
       add(A.totals, d.totals); add(A.bots, (d.totals || {}).bots); add(A.sources, d.sources); add(A.other, (d.sources || {}).other_sites);
       add(A.visitors, d.visitors); add(A.countries, d.countries); add(A.screens, d.screens); add(A.hours, d.hours_utc);
       add(A.events, (d.events || {}).by_name); add(A.values, (d.events || {}).by_value);
+      var addJ = function (T, J) {
+        if (!J) return;
+        T.visits += J.visits || 0; T.noid += J.views_without_id || 0; add(T.per, J.pages_per_visit); add(T.entries, J.entries); add(T.exits, J.exits);
+        (J.steps || []).forEach(function (x) { var k = x.step + '\u0001' + x.from + '\u0001' + x.to; T.steps[k] = (T.steps[k] || 0) + x.visits; });
+        (J.paths || []).forEach(function (x) { T.paths[x.path] = (T.paths[x.path] || 0) + x.visits; });
+      };
+      addJ(A.j, d.journeys); addJ(A.ja, (d.automated || {}).journeys);
+      var P = (d.automated || {}).pages || {};
+      for (var cls in P) add(A.cover[cls] || (A.cover[cls] = {}), P[cls]);
       (d.pages || []).forEach(function (p) {
         var q = A.pages[p.path] || (A.pages[p.path] = { path: p.path, views: 0, reads: 0, reads_10s: 0, medians: [] });
         q.views += p.views || 0; q.reads += p.reads || 0; q.reads_10s += p.reads_10s || 0;
@@ -181,6 +191,85 @@
     root.appendChild(g);
     d.appendChild(dayChart(d.clientWidth - 32)); h.appendChild(hourChart(A, h.clientWidth - 32)); m.appendChild(worldMap(A));
   }
+  // Journeys: page-to-page steps of visits (a visitor id's views in order, split after 30 minutes without one), as a
+  // flow of columns, one per step. Counts only, made by the drain (obs_lib._journeys): no visitor id or time is here.
+  function flowChart(steps, width) {
+    var MAXS = 6, cols = [], links = [], i;
+    for (i = 0; i <= MAXS; i++) cols.push({});
+    steps.forEach(function (x) {
+      if (x.step > MAXS) return;
+      cols[x.step - 1][x.from] = (cols[x.step - 1][x.from] || 0) + x.n;
+      if (x.to !== '(left)' && x.to !== '(more)') links.push(x);
+    });
+    while (cols.length && !Object.keys(cols[cols.length - 1]).length) cols.pop();
+    if (!cols.length) return el('p', { class: 'empty', text: 'No visits with a visitor id in the days picked.' });
+    var W = Math.max(360, width), pad = 10, colW = 12, gapY = 6, top = 26, H0 = 0;
+    var order = cols.map(function (c) { return Object.keys(c).sort(function (a, b) { return c[b] - c[a] || (a < b ? -1 : 1); }); });
+    var tot = cols.map(function (c) { var t = 0; for (var k in c) t += c[k]; return t; }), maxT = Math.max.apply(null, tot);
+    var H = 360, scale = (H - top - 10 - gapY * Math.max.apply(null, order.map(function (o) { return o.length; }))) / maxT;
+    if (scale > 26) scale = 26; if (scale < 3) scale = 3;
+    var xs = cols.map(function (_, k) { return pad + k * ((W - 2 * pad - colW - 150) / Math.max(1, cols.length - 1)); });
+    var pos = cols.map(function (c, k) { var y = top, m = {}; order[k].forEach(function (p) { m[p] = { y: y, h: Math.max(2, c[p] * scale), out: 0, inn: 0 }; y += m[p].h + gapY; }); H0 = Math.max(H0, y); return m; });
+    var s = svg('svg', { viewBox: '0 0 ' + W + ' ' + (H0 + 8), width: '100%', role: 'img', 'aria-label': 'Journeys: pages at each step of a visit, and where visitors went next' });
+    cols.forEach(function (_, k) { s.appendChild(svg('text', { x: xs[k], y: 14 }, 'Step ' + (k + 1))); });
+    links.sort(function (a, b) { return b.n - a.n; }).forEach(function (x) {
+      var k = x.step - 1, a = pos[k][x.from], b = pos[k + 1] && pos[k + 1][x.to]; if (!a || !b) return;
+      var h = x.n * scale, y1 = a.y + a.out + h / 2, y2 = b.y + b.inn + h / 2, x1 = xs[k] + colW, x2 = xs[k + 1], mx = (x1 + x2) / 2;
+      a.out += h; b.inn += h;
+      var path = svg('path', { d: 'M' + x1 + ',' + y1 + ' C' + mx + ',' + y1 + ' ' + mx + ',' + y2 + ' ' + x2 + ',' + y2, fill: 'none', stroke: isFork(x.from) ? 'var(--g2)' : 'var(--g1)', 'stroke-opacity': 0.28, 'stroke-width': Math.max(1, h) });
+      path.addEventListener('mousemove', function (e) { showTip(e, 'Step ' + x.step + ': ' + x.from + ' → ' + x.to + ': ' + fmt(x.n) + ' visit(s)'); }); path.addEventListener('mouseleave', hideTip);
+      s.appendChild(path);
+    });
+    cols.forEach(function (c, k) {
+      order[k].forEach(function (p) {
+        var n = pos[k][p], left = 0;
+        steps.forEach(function (x) { if (x.step === k + 1 && x.from === p && x.to === '(left)') left += x.n; });
+        var r = svg('rect', { x: xs[k], y: n.y, width: colW, height: n.h, fill: isFork(p) ? 'var(--g2)' : 'var(--g1)', rx: 2 });
+        r.addEventListener('mousemove', function (e) { showTip(e, 'Step ' + (k + 1) + ': ' + p + ': ' + fmt(c[p]) + ' visit(s)' + (left ? ', ' + fmt(left) + ' left here' : '')); }); r.addEventListener('mouseleave', hideTip);
+        s.appendChild(r);
+        if (left) s.appendChild(svg('rect', { x: xs[k] + colW, y: n.y + n.h - left * scale, width: 5, height: Math.max(1, left * scale), fill: 'var(--g4)' }));
+        if (n.h >= 10 || order[k].length < 8) s.appendChild(svg('text', { x: xs[k] + colW + 8, y: n.y + Math.min(n.h, 22) / 2 + 4 }, p.length > 26 ? '…' + p.slice(-25) : p));
+      });
+    });
+    return el('div', { class: 'scroll' }, s, el('div', { class: 'legend' },
+      el('span', null, (function () { var i = el('i'); i.style.background = 'var(--g1)'; return i; })(), 'main site'),
+      el('span', null, (function () { var i = el('i'); i.style.background = 'var(--g2)'; return i; })(), 'fork'),
+      el('span', null, (function () { var i = el('i'); i.style.background = 'var(--g4)'; return i; })(), 'left the site at this step')));
+  }
+  // Automated visitors: which pages each class reached, against every page seen in the days picked (people's or not).
+  function coverage(A) {
+    var all = {}; Object.keys(A.pages).forEach(function (p) { all[p] = 1; });
+    var classes = Object.keys(A.cover).sort(); classes.forEach(function (c) { for (var p in A.cover[c]) all[p] = 1; });
+    var pages = Object.keys(all).filter(siteOk).sort();
+    if (!classes.length) return el('p', { class: 'empty', text: 'No automated visitors in the days picked. The synthetic walker (tools/obs_walk.mjs) tags every page ?via=synthetic-<name>.' });
+    var head = ['Class'].concat(['Pages reached', 'Of all pages seen', 'Views']);
+    var rows = classes.map(function (c) { var n = 0, v = 0; pages.forEach(function (p) { if (A.cover[c][p]) { n++; v += A.cover[c][p]; } }); return [c, n, pages.length ? Math.round(100 * n / pages.length) + '%' : '', v]; });
+    var miss = (A.cover.synthetic ? pages.filter(function (p) { return !A.cover.synthetic[p]; }) : []);
+    return el('div', null, table(head, rows), A.cover.synthetic ? el('p', { class: 'small', text: miss.length ? 'Pages people reached that the synthetic walker did not: ' + miss.join(', ') : 'The synthetic walker reached every page seen in the days picked.' }) : null);
+  }
+  function pageJourneys(root, A) {
+    var bar = el('div', { class: 'bar', role: 'group', 'aria-label': 'Whose journeys' });
+    bar.appendChild(el('span', { class: 'small', text: 'Whose journeys:' }));
+    [['people', 'People'], ['automated', 'Automated (synthetic, webdriver, bots)']].forEach(function (o) { bar.appendChild(el('button', { class: 'chip' + (S.who === o[0] ? ' on' : ''), 'aria-pressed': String(S.who === o[0]), onclick: function () { S.who = o[0]; draw(); }, text: o[1] })); });
+    root.appendChild(bar);
+    var J = S.who === 'people' ? A.j : A.ja, ok = function (p) { return siteOk(p); };
+    var steps = Object.keys(J.steps).map(function (k) { var a = k.split('\u0001'); return { step: +a[0], from: a[1], to: a[2], n: J.steps[k] }; }).filter(function (x) { return ok(x.from); });
+    var paths = sorted(J.paths).filter(function (x) { return ok(x[0]); });
+    var one = J.per['1'] || 0, pages = 0; for (var k in J.per) pages += (parseInt(k, 10) || 0) * J.per[k];
+    var tiles = el('div', { class: 'tiles' });
+    [[J.visits, 'visits (visitor ids, 30-minute gaps)'], [J.visits ? (pages / J.visits).toFixed(1) : '0', 'pages per visit (6+ counted as 6)'], [J.visits ? Math.round(100 * one / J.visits) + '%' : '0%', 'left after one page'], [J.noid, 'views without a visitor id (not in journeys)']].forEach(function (x) { tiles.appendChild(el('div', { class: 'tile' }, el('b', { text: typeof x[0] === 'number' ? fmt(x[0]) : x[0] }), el('span', { text: x[1] }))); });
+    root.appendChild(tiles);
+    var g = el('div', { class: 'grid' });
+    var f = card('c12', 'How visits move through the site (hover for counts)'); g.appendChild(f);
+    var en = card('c4', 'Where visits start'); en.appendChild(bars(sorted(J.entries).filter(function (x) { return ok(x[0]); }), J.visits)); g.appendChild(en);
+    var ex = card('c4', 'Where visits end'); ex.appendChild(bars(sorted(J.exits).filter(function (x) { return ok(x[0]); }), J.visits)); g.appendChild(ex);
+    var pv = card('c4', 'Pages per visit'); pv.appendChild(bars(Object.keys(J.per).sort(function (a, b) { return parseInt(a, 10) - parseInt(b, 10); }).map(function (k) { return [k + (k === '1' ? ' page' : ' pages'), J.per[k]]; }), J.visits)); g.appendChild(pv);
+    if (S.who === 'automated') { var cv = card('c12', 'Automated visitors: site coverage'); cv.appendChild(coverage(A)); g.appendChild(cv); }
+    var t = card('c12', 'The most common paths'); t.appendChild(paths.length ? table(['Path (first six pages)', 'Visits'], paths.slice(0, 25)) : el('p', { class: 'empty', text: 'No visits in the days picked.' })); g.appendChild(t);
+    g.appendChild(el('section', { class: 'card c12' }, el('p', { class: 'small', text: 'Counts of visits, not people: a visit is one anonymous visitor id\'s page views in order, split where 30 minutes pass without one. Automated visitors are kept apart (switch above); our own synthetic walkers are classed synthetic by their ?via=synthetic-<name> tag. Browsers under Do Not Track, Global Privacy Control or Pause, and those without an id, are not here. Journeys that cross midnight UTC count as two. With so few visits, a path seen once is one visit.' })));
+    root.appendChild(g);
+    f.appendChild(flowChart(steps, f.clientWidth - 32));
+  }
   function pagePages(root, A) {
     var c = card('c12', 'Pages (' + ({ both: 'main site and fork', main: 'main site only', fork: 'fork only' })[S.site] + ')'), rows = pageRows(A), one = selected().length === 1;
     c.appendChild(el('p', { class: 'small', text: 'Fork pages are those under ' + FORK + ' (diniscruz-agent.github.io). Median seconds visible is shown for a single day; over several days, the range of the daily medians.' }));
@@ -239,7 +328,7 @@
     var body = el('div'); w.appendChild(body);
     w.appendChild(el('footer', { text: 'Counts only. No row, visitor code, IP address, cookie or time finer than the hour is in this vault. Readers are a floor: Do Not Track, Global Privacy Control, Pause and blockers send nothing. Every note is an untrusted claim: the lane tokens are public.' }));
     m.appendChild(w);
-    ({ overview: pageOverview, pages: pagePages, audience: pageAudience, events: pageEvents, days: pageDays, method: pageMethod })[S.page](body, A);
+    ({ overview: pageOverview, journeys: pageJourneys, pages: pagePages, audience: pageAudience, events: pageEvents, days: pageDays, method: pageMethod })[S.page](body, A);
   }
   // The in-app drain (app/drain.js), loaded only when asked for; its panel survives redraws.
   async function toggleDrain() {
@@ -272,7 +361,7 @@
     var names = (S.latest.days || []).map(function (d) { return d.day; }).filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); });
     S.days = (await Promise.all(names.map(function (d) { return read('days/' + d + '.json').catch(function () { return null; }); }))).filter(Boolean);
     draw();
-    var t; addEventListener('resize', function () { clearTimeout(t); t = setTimeout(function () { if (S.page === 'overview' || S.page === 'audience') draw(); }, 150); });
+    var t; addEventListener('resize', function () { clearTimeout(t); t = setTimeout(function () { if (S.page === 'overview' || S.page === 'audience' || S.page === 'journeys') draw(); }, 150); });
   }
   window.MKSDashboard = { version: VERSION, render: render };
 })();

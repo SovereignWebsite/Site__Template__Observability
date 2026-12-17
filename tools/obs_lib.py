@@ -98,7 +98,8 @@ def aggregate(rows, day, site, earlier_vids=frozenset()):
     for r in uniq: paths[r['pv']].add(r['path'])
     reused = {pv for pv, ps in paths.items() if len(ps) > 1}   # a page-load id is fresh on every load: one on many pages is automation
     for r in uniq:
-        if r['pv'] in reused and 'agent' not in r: r['agent'] = 'reused-id'
+        if str(r.get('via', '')).startswith('synthetic'): r['agent'] = 'synthetic'   # v1.5: our own walkers tag every page ?via=synthetic...
+        elif r['pv'] in reused and 'agent' not in r: r['agent'] = 'reused-id'
     people = [r for r in uniq if 'agent' not in r]
     bots = collections.Counter(r['agent'] for r in uniq if 'agent' in r and r['type'] == 'view')
     views = [r for r in people if r['type'] == 'view']
@@ -126,6 +127,10 @@ def aggregate(rows, day, site, earlier_vids=frozenset()):
     visitors = {'unique': len(vids), 'returning': len(vids & set(earlier_vids)), 'new': len(vids - set(earlier_vids)),
                 'views_without_id': sum(1 for r in views if 'vid' not in r)}
     refs = collections.Counter(r['ref'] for r in views if r['ref'] not in ('', 'self'))
+    journeys = _journeys(views)
+    auto_views = [r for r in uniq if 'agent' in r and r['type'] == 'view']
+    automated = {'journeys': _journeys(auto_views),          # v1.5: automated visitors' visits, kept apart from people's
+                 'pages': {a: dict(collections.Counter(r['path'] for r in auto_views if r['agent'] == a).most_common()) for a in sorted({r['agent'] for r in auto_views})}}
     hours = collections.Counter(r['_at'][11:13] for r in views if r.get('_at'))
     return {
         'schema': 'sg-obs/day/v1', 'site': site, 'day': day,
@@ -140,8 +145,46 @@ def aggregate(rows, day, site, earlier_vids=frozenset()):
         'hours_utc': {h: hours[h] for h in sorted(hours)},
         'pages': page_rows,
         'events': {'by_name': dict(ev_names.most_common()), 'by_value': dict(ev_values.most_common())},
+        'journeys': journeys,
+        'automated': automated,
         'note': f'Counts of anonymous claims: anyone can write to the lanes, so treat them as indicative. Referrers and link tags under {MIN} are folded into "other". Bots are counted apart, by the class they declare, and so is any page-load id seen on more than one page (reused-id: real browsers draw a fresh id on every load). Undeclared crawlers that draw fresh ids still count as views; reads of 10 s or more are the measure they do not inflate.',
     }
+
+
+JOURNEY_GAP_MS, JOURNEY_STEPS = 30 * 60 * 1000, 6
+
+
+def _journeys(views):
+    """v1.5 (17 Dec 2026): how people move between pages, as counts only. A visit is one visitor id's page views in
+    order of the lane's receive time (the file id's millisecond prefix), split where 30 minutes pass without a view.
+    Out: visits, pages per visit, entry and exit pages, page-to-page steps (step i to i+1, '(left)' where the visit
+    ends, '(more)' past six pages) and the most common paths. Never a visitor id, a page-load id or a time."""
+    by_vid = collections.defaultdict(list)
+    for r in views:
+        if 'vid' not in r: continue
+        head = str(r.get('_f', '')).split('_', 1)[0]
+        if head.isdigit(): by_vid[r['vid']].append((int(head), r['path']))
+    visits = []
+    for seq in by_vid.values():
+        seq.sort(); cur, last = [], None
+        for t, path in seq:
+            if last is not None and t - last > JOURNEY_GAP_MS: visits.append(cur); cur = []
+            cur.append(path); last = t
+        if cur: visits.append(cur)
+    per, entries, exits, steps, paths = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
+    for v in visits:
+        per[str(len(v)) if len(v) < JOURNEY_STEPS else f'{JOURNEY_STEPS}+'] += 1
+        entries[v[0]] += 1; exits[v[-1]] += 1
+        w = v[:JOURNEY_STEPS]
+        for i, path in enumerate(w):
+            nxt = w[i + 1] if i + 1 < len(w) else ('(more)' if len(v) > JOURNEY_STEPS else '(left)')
+            steps[(i + 1, path, nxt)] += 1
+        paths[' → '.join(w) + (' → …' if len(v) > JOURNEY_STEPS else '')] += 1
+    return {'visits': len(visits), 'views_without_id': sum(1 for r in views if 'vid' not in r),
+            'pages_per_visit': {k: per[k] for k in sorted(per, key=lambda x: int(x.rstrip('+')))},
+            'entries': dict(entries.most_common()), 'exits': dict(exits.most_common()),
+            'steps': [{'step': a, 'from': b, 'to': c, 'visits': n} for (a, b, c), n in sorted(steps.items(), key=lambda kv: (kv[0][0], -kv[1], kv[0][1], kv[0][2]))],
+            'paths': [{'path': k, 'visits': n} for k, n in paths.most_common(25)]}
 
 
 E = lambda x: html.escape(str(x), quote=True)

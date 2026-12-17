@@ -54,6 +54,7 @@ def main():
     ap.add_argument('--work', default=os.path.expanduser('~/.sg-send/obs/work'))
     ap.add_argument('--retain', type=int, default=400, help='days of raw rows to keep in the data vault')
     ap.add_argument('--dry', action='store_true', help='list and count only; change nothing')
+    ap.add_argument('--all-days', action='store_true', help='rebuild every day\'s report, not only the days this run touched (after a report change)')
     o = ap.parse_args()
     pub = json.load(open(os.path.join(o.site_dir, 'site.json')))
     site = pub['site']
@@ -142,6 +143,7 @@ def main():
 
     today = t0.strftime('%Y-%m-%d')
     touched |= {today, (t0 - datetime.timedelta(days=1)).strftime('%Y-%m-%d')}
+    if o.all_days: touched |= {fn[:10] for fn in os.listdir(ev_dir) if fn.endswith('.jsonl')}
     days_dir = os.path.join(rep, 'days'); os.makedirs(days_dir, exist_ok=True)
     def vids_before(day):                               # v1.3.0: visitor ids seen on earlier days, for returning visitors
         out = set()

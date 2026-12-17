@@ -63,4 +63,16 @@ h = L.render([d], 'example.org', '2026-12-13T12:00Z')
 check('the report has no script', '<script' not in h.lower())
 x = L.aggregate([], '2026-12-14', 'example.org')
 check('an empty day renders', '<html' in L.render([x], 'example.org', 'now'))
+# v1.5: journeys and the synthetic class
+J = lambda pv, path, vid, ms, **k: dict(v=1, type='view', site='example.org', path=path, pv=pv, ref='', screen='desktop', vid=vid, _at='2026-12-17T10:00Z', _f=f'{ms}_x', **k)
+rows = [J('00000011', '/', 'aaaaaaaaaaaaaaaa', 1000), J('00000012', '/b', 'aaaaaaaaaaaaaaaa', 61000), J('00000013', '/c', 'aaaaaaaaaaaaaaaa', 121000),
+        J('00000014', '/', 'bbbbbbbbbbbbbbbb', 5000), J('00000015', '/b', 'bbbbbbbbbbbbbbbb', 5000 + 31 * 60000),
+        J('00000016', '/', 'cccccccccccccccc', 9000, via='synthetic-walk'), J('00000017', '/b', 'cccccccccccccccc', 12000, via='synthetic-walk')]
+d = L.aggregate(rows, '2026-12-17', 'example.org')
+j = d['journeys']
+check('journeys: a 30-minute gap splits a visit', j['visits'] == 3 and j['pages_per_visit'] == {'1': 2, '3': 1})
+check('journeys: steps in order, ending in (left)', {'step': 2, 'from': '/b', 'to': '/c', 'visits': 1} in j['steps'] and {'step': 3, 'from': '/c', 'to': '(left)', 'visits': 1} in j['steps'])
+check('journeys carry no visitor or page-load id', 'aaaaaaaaaaaaaaaa' not in str(d) and '00000011' not in str(d))
+check('via=synthetic-* is classed synthetic, kept apart', d['totals']['bots'].get('synthetic') == 2 and d['totals']['views'] == 5)
+check('automated visitors get their own journeys and pages', d['automated']['journeys']['visits'] == 1 and d['automated']['pages']['synthetic'] == {'/': 1, '/b': 1})
 print('all passed' if not fails else f'{fails} failed'); sys.exit(1 if fails else 0)
