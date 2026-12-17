@@ -3,7 +3,8 @@
  "enabled": false,
  "site": "mykneescore.health.sovereignweb.site",
  "hosts": [
-  "mykneescore.health.sovereignweb.site"
+  "mykneescore.health.sovereignweb.site",
+  "diniscruz-agent.github.io"
  ],
  "endpoint": "https://dev.send.sgraph.ai",
  "vault_id": "looofvb7",
