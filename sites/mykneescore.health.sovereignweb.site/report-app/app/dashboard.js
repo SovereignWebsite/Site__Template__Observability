@@ -15,7 +15,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.1.0';
+  var VERSION = '0.2.0';
   var FORK = '/Site__Health__MyKneeScore/';
   var CSS = [
     ':root{color-scheme:light;--bg:#f6f5f2;--surface:#fcfcfb;--line:#e4e2dc;--line2:#d2d0c8;--ink:#0b0b0b;--ink2:#52514e;--ink3:#7a7974;--g1:#2a78d6;--g2:#eb6834;--g3:#8f8d86;--g4:#c9c7bf;--hover:#e9eef8;--map0:#ecebe6}',
@@ -24,7 +24,7 @@
     '.pa{max-width:1180px;margin:0 auto;padding:16px 16px 48px}',
     '.pa h1{font:700 1.6rem/1.2 Georgia,"Times New Roman",serif;margin:0 0 .2rem}.pa h2{font-size:.76rem;letter-spacing:.07em;text-transform:uppercase;color:var(--ink2);margin:0 0 .6rem}',
     '.small{font-size:.8rem;color:var(--ink3)}.lead{color:var(--ink2);max-width:78ch;margin:.2rem 0 .8rem}',
-    '.nav{display:flex;flex-wrap:wrap;gap:.25rem;border-bottom:1px solid var(--line2);margin:.6rem 0 .9rem}',
+    '.nav{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem;border-bottom:1px solid var(--line2);margin:.6rem 0 .9rem}',
     '.nav button{font:inherit;font-size:.9rem;background:none;border:0;border-bottom:2px solid transparent;padding:.4rem .7rem;color:var(--ink2);cursor:pointer}.nav button.on{color:var(--ink);border-bottom-color:var(--g1);font-weight:600}',
     '.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}',
     '.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px}.tile b{display:block;font:700 1.8rem/1.1 Georgia,serif}.tile span{font-size:.8rem;color:var(--ink2)}',
@@ -41,6 +41,7 @@
     'td{border-bottom:1px solid var(--line);padding:4px 6px}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}',
     '.map path{stroke:var(--surface);stroke-width:.5}.map path.has:hover{stroke:var(--ink);stroke-width:1}',
     '.ramp{display:flex;align-items:center;gap:.4rem;font-size:.78rem;color:var(--ink2)}.ramp i{display:inline-block;width:22px;height:10px}',
+    '.drlink{font-size:.85rem;font-weight:600;color:var(--g1);text-decoration:none;padding:.35rem .6rem;border:1px solid var(--g1);border-radius:8px}.drlink:hover,.drlink:focus{background:var(--hover)}',
     '.empty{color:var(--ink3);font-size:.86rem}footer{margin-top:20px;font-size:.78rem;color:var(--ink3);max-width:86ch}'
   ].join('\n');
   var PAGES = [['overview', 'Overview'], ['pages', 'Pages'], ['audience', 'Audience'], ['events', 'Events'], ['days', 'Days'], ['method', 'How it is made']];
@@ -219,7 +220,7 @@
       'This app reads only those daily files, in this browser: counts per day, never a row. So the filters are days and site (main or fork); a country or a page cannot filter the other charts, because the counts are not kept per pair.',
       'Counts are indicative: the lanes are public, so anyone can write a note. Declared bots are kept apart; undeclared crawlers still count as views, so reads of 10 s or more are the measure they do not inflate.'
     ].map(function (t) { return el('li', { text: t }); })));
-    c.appendChild(el('p', { class: 'small', text: 'Ported from the PHP October 2026 newsroom\'s vault apps (dev@php.newsroom). Map: Natural Earth (public domain), 1:50m, Equal Earth projection. App v' + VERSION + '.' }));
+    c.appendChild(el('p', { class: 'small', text: 'Ported from the PHP October 2026 newsroom\'s vault apps (dev@php.newsroom); the in-app drain from PrompTugal\'s observability explorer. Map: Natural Earth (public domain), 1:50m, Equal Earth projection. App v' + VERSION + '.' }));
     root.appendChild(el('div', { class: 'grid' }, c));
   }
 
@@ -231,11 +232,23 @@
     var nav = el('nav', { class: 'nav' });
     PAGES.forEach(function (p) { nav.appendChild(el('button', { class: S.page === p[0] ? 'on' : null, 'aria-current': S.page === p[0] ? 'page' : null, onclick: function () { S.page = p[0]; draw(); }, text: p[1] })); });
     w.appendChild(nav);
+    nav.appendChild(el('span', { style: 'flex:1' }));
+    nav.appendChild(el('a', { href: '#', class: 'drlink', role: 'button', 'aria-expanded': String(!!S.drainOpen), onclick: function (e) { e.preventDefault(); toggleDrain(); }, text: S.drainOpen ? 'Hide the drain' : '⬇ Drain now (keeper)' }));
+    if (S.drainOpen && S.drainBox) w.appendChild(S.drainBox);
     if (S.page !== 'days' && S.page !== 'method') w.appendChild(filterBar());
     var body = el('div'); w.appendChild(body);
     w.appendChild(el('footer', { text: 'Counts only. No row, visitor code, IP address, cookie or time finer than the hour is in this vault. Readers are a floor: Do Not Track, Global Privacy Control, Pause and blockers send nothing. Every note is an untrusted claim: the lane tokens are public.' }));
     m.appendChild(w);
     ({ overview: pageOverview, pages: pagePages, audience: pageAudience, events: pageEvents, days: pageDays, method: pageMethod })[S.page](body, A);
+  }
+  // The in-app drain (app/drain.js), loaded only when asked for; its panel survives redraws.
+  async function toggleDrain() {
+    if (S.drainOpen) { S.drainOpen = false; draw(); return; }
+    try {
+      if (!window.MKSDrain) await S.loadJs('app/drain.js');
+      if (!S.drainBox) S.drainBox = window.MKSDrain.panel(function () {});
+      S.drainOpen = true; draw();
+    } catch (e) { alert('The drain could not be loaded: ' + ((e && e.message) || e)); }
   }
   async function render(opts) {
     S.mount = opts.mount;
@@ -253,6 +266,7 @@
       throw last;
     };
     var read = function (p) { return readText(p).then(JSON.parse); };
+    S.loadJs = opts.sg && opts.sg.loadJs ? function (p) { return opts.sg.loadJs(p); } : function (p) { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = p; s.onload = ok; s.onerror = function () { no(new Error(p + ' could not be loaded')); }; document.head.appendChild(s); }); };
     var both = await Promise.all([read('latest.json'), read('app/world.json')]);
     S.latest = both[0]; S.world = both[1];
     var names = (S.latest.days || []).map(function (d) { return d.day; }).filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); });

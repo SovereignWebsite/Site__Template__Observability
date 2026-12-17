@@ -88,19 +88,36 @@ def main():
     key = pki.import_private_key_pem(open(os.path.join(data, 'identity', 'private', 'private_key.pem')).read())
     sites = {site}
     rows, done, bad, rejected = [], {}, 0, 0
+
+    def take(f):                                        # open, check and keep one lane record (from the lanes or inbox/)
+        nonlocal bad, rejected
+        try:
+            ev = json.loads(pki.hybrid_decrypt(key, base64.b64decode(f['content']).decode())['plaintext'])
+        except Exception:
+            bad += 1; return
+        row = obs_lib.clean(ev, sites)
+        at = obs_lib.received(f['file_id'])
+        if row is None or at is None: rejected += 1; return
+        row['_at'], row['_f'] = at, f['file_id']
+        rows.append(row)
+
+    # v1.5: records a browser drained (report app, "Drain now") wait in the data vault's inbox/, still sealed. They are
+    # opened and checked here exactly as the lanes' records, then the inbox files are removed in the same commit.
+    inbox_dir, inbox_files, from_inbox = os.path.join(data, 'inbox'), [], 0
+    if os.path.isdir(inbox_dir):
+        for fn in sorted(os.listdir(inbox_dir)):
+            if not fn.endswith('.jsonl'): continue
+            for line in open(os.path.join(inbox_dir, fn)):
+                try: f = json.loads(line)
+                except Exception: continue
+                if isinstance(f, dict) and isinstance(f.get('file_id'), str) and isinstance(f.get('content'), str):
+                    take(f); from_inbox += 1
+            inbox_files.append(os.path.join(inbox_dir, fn))
     for inbox, ids in by_lane.items():
         for i in range(0, len(ids), 25):
             for f in post(host, vid, 'fetch', {'inbox': inbox, 'file_ids': ids[i:i + 25]}, c['enum_key']).get('files', []):
                 done.setdefault(inbox, []).append(f['file_id'])
-                try:
-                    ev = json.loads(pki.hybrid_decrypt(key, base64.b64decode(f['content']).decode())['plaintext'])
-                except Exception:
-                    bad += 1; continue
-                row = obs_lib.clean(ev, sites)
-                at = obs_lib.received(f['file_id'])
-                if row is None or at is None: rejected += 1; continue
-                row['_at'], row['_f'] = at, f['file_id']
-                rows.append(row)
+                take(f)
 
     touched = set()
     ev_dir = os.path.join(data, 'events'); os.makedirs(ev_dir, exist_ok=True)
@@ -118,7 +135,8 @@ def main():
     cutoff = (t0 - datetime.timedelta(days=o.retain)).strftime('%Y-%m-%d')
     for fn in os.listdir(ev_dir):
         if fn.endswith('.jsonl') and fn[:10] < cutoff: os.remove(os.path.join(ev_dir, fn))
-    commit_push(data, f'drain {stamp}: {len(rows)} row(s), {bad} undecryptable, {rejected} rejected', token)
+    for fp in inbox_files: os.remove(fp)               # folded in: removed in the same commit as the rows
+    commit_push(data, f'drain {stamp}: {len(rows)} row(s), {bad} undecryptable, {rejected} rejected' + (f', {from_inbox} from inbox/' if inbox_files else ''), token)
     for inbox, ids in done.items():                     # only after the push
         for i in range(0, len(ids), 25): post(host, vid, 'mark-processed', {'inbox': inbox, 'file_ids': ids[i:i + 25]}, c['enum_key'])
 
@@ -144,7 +162,7 @@ def main():
     with open(os.path.join(rep, 'latest.json'), 'w') as fh:
         fh.write(obs_lib.dumps({'site': site, 'built': stamp, 'days': [{'day': d['day'], **{k: d['totals'][k] for k in ('views', 'reads', 'page_loads')}} for d in days[-60:]]}))
     commit_push(rep, f'report {stamp}', token)
-    print(f'obs_drain {site}: {len(rows)} row(s) kept, {bad} undecryptable, {rejected} rejected; reports for {len(touched)} day(s); '
+    print(f'obs_drain {site}: {len(rows)} row(s) kept, {bad} undecryptable, {rejected} rejected' + (f', {from_inbox} from inbox/ ({len(inbox_files)} file(s))' if inbox_files else '') + f'; reports for {len(touched)} day(s); '
           f'{round((datetime.datetime.now(datetime.timezone.utc) - t0).total_seconds(), 1)} s')
 
 
