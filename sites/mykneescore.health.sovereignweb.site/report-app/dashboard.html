@@ -9,13 +9,19 @@
 <body>
 <div id="app">Loading the report…</div>
 <script>
+// The report UI lives in its own vault, linked here read-only as ui/ (Vault in Vault: ui.link.json). This vault holds
+// only the data (days/, latest.json). If the linked UI cannot be opened, the copy in app/ is used.
 (async function () {
-  var mount = document.getElementById('app');
+  var mount = document.getElementById('app'), hasSg = typeof sg !== 'undefined' && sg && sg.loadJs;
+  var load = function (p) { return hasSg ? sg.loadJs(p) : new Promise(function (ok, no) { var s = document.createElement('script'); s.src = p; s.onload = ok; s.onerror = function () { no(new Error(p + ' could not be loaded')); }; document.head.appendChild(s); }); };
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var ui = "ui/"; window.__mksUiFrom = "pending";
   try {
-    var hasSg = typeof sg !== 'undefined' && sg && sg.loadJs;
-    if (hasSg) await sg.loadJs('app/dashboard.js');
-    else await new Promise(function (ok, no) { var s = document.createElement('script'); s.src = 'app/dashboard.js'; s.onload = ok; s.onerror = function () { no(new Error('app/dashboard.js could not be loaded')); }; document.head.appendChild(s); });
-    await window.MKSDashboard.render({ sg: hasSg ? sg : null, mount: mount });
+    var ok = false;
+    for (var i = 0; i < 5 && !ok; i++) { try { await load('ui/app/dashboard.js'); ok = true; } catch (e) { await sleep(600 * (i + 1)); } }   // the link connects after the app starts
+    if (!ok) { ui = ''; await load('app/dashboard.js'); }
+    window.__mksUiFrom = ui ? 'linked UI vault' : 'fallback app/';
+    await window.MKSDashboard.render({ sg: hasSg ? sg : null, mount: mount, ui: ui });
   } catch (e) {
     mount.textContent = 'The report could not be loaded: ' + ((e && (e.code || e.message)) || e) + '. The static report is index.html in this vault.';
   }

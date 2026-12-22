@@ -15,7 +15,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.4.0';
+  var VERSION = '0.5.0';
   var FORK = '/Site__Health__MyKneeScore/';
   var CSS = [
     ':root{color-scheme:light;--bg:#f6f5f2;--surface:#fcfcfb;--line:#e4e2dc;--line2:#d2d0c8;--ink:#0b0b0b;--ink2:#52514e;--ink3:#7a7974;--g1:#2a78d6;--g2:#eb6834;--g3:#8f8d86;--g4:#c9c7bf;--hover:#e9eef8;--map0:#ecebe6}',
@@ -334,13 +334,14 @@
   async function toggleDrain() {
     if (S.drainOpen) { S.drainOpen = false; draw(); return; }
     try {
-      if (!window.MKSDrain) await S.loadJs('app/drain.js');
+      if (!window.MKSDrain) await S.loadJs(S.ui + 'app/drain.js');
       if (!S.drainBox) S.drainBox = window.MKSDrain.panel(function () {});
       S.drainOpen = true; draw();
     } catch (e) { alert('The drain could not be loaded: ' + ((e && e.message) || e)); }
   }
   async function render(opts) {
     S.mount = opts.mount;
+    S.ui = opts.ui || '';   // v0.5.0: where this UI's own files are, e.g. 'ui/' when the UI vault is linked into a report vault (ViV)
     if (!document.getElementById('pa-css')) document.head.appendChild(el('style', { id: 'pa-css', text: CSS }));
     tip = document.getElementById('pa-tip') || document.body.appendChild(el('div', { class: 'tip', id: 'pa-tip' }));
     // From the PHP telemetry dashboard: try the path as written and vault-absolute, and retry while the vault connects.
@@ -356,7 +357,7 @@
     };
     var read = function (p) { return readText(p).then(JSON.parse); };
     S.loadJs = opts.sg && opts.sg.loadJs ? function (p) { return opts.sg.loadJs(p); } : function (p) { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = p; s.onload = ok; s.onerror = function () { no(new Error(p + ' could not be loaded')); }; document.head.appendChild(s); }); };
-    var both = await Promise.all([read('latest.json'), read('app/world.json')]);
+    var both = await Promise.all([read('latest.json'), read(S.ui + 'app/world.json')]);
     S.latest = both[0]; S.world = both[1];
     var names = (S.latest.days || []).map(function (d) { return d.day; }).filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); });
     S.days = (await Promise.all(names.map(function (d) { return read('days/' + d + '.json').catch(function () { return null; }); }))).filter(Boolean);
