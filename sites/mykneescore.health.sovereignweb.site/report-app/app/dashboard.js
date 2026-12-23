@@ -15,7 +15,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.5.0';
+  var VERSION = '0.5.1';
   var FORK = '/Site__Health__MyKneeScore/';
   var CSS = [
     ':root{color-scheme:light;--bg:#f6f5f2;--surface:#fcfcfb;--line:#e4e2dc;--line2:#d2d0c8;--ink:#0b0b0b;--ink2:#52514e;--ink3:#7a7974;--g1:#2a78d6;--g2:#eb6834;--g3:#8f8d86;--g4:#c9c7bf;--hover:#e9eef8;--map0:#ecebe6}',
@@ -322,7 +322,8 @@
     PAGES.forEach(function (p) { nav.appendChild(el('button', { class: S.page === p[0] ? 'on' : null, 'aria-current': S.page === p[0] ? 'page' : null, onclick: function () { S.page = p[0]; draw(); }, text: p[1] })); });
     w.appendChild(nav);
     nav.appendChild(el('span', { style: 'flex:1' }));
-    nav.appendChild(el('a', { href: '#', class: 'drlink', role: 'button', 'aria-expanded': String(!!S.drainOpen), onclick: function (e) { e.preventDefault(); toggleDrain(); }, text: S.drainOpen ? 'Hide the drain' : '⬇ Drain now (keeper)' }));
+    if (S.writable) nav.appendChild(el('a', { href: '#', class: 'drlink', role: 'button', 'aria-expanded': String(!!S.drainOpen), onclick: function (e) { e.preventDefault(); toggleDrain(); }, text: S.drainOpen ? 'Hide the drain' : '⬇ Drain now (keeper)' }));
+    else nav.appendChild(el('span', { class: 'small', title: 'Draining writes to the vaults, so it needs this vault opened with its vault key, not a read key.', text: 'Read-only: open with the vault key to drain' }));
     if (S.drainOpen && S.drainBox) w.appendChild(S.drainBox);
     if (S.page !== 'days' && S.page !== 'method') w.appendChild(filterBar());
     var body = el('div'); w.appendChild(body);
@@ -341,7 +342,11 @@
   }
   async function render(opts) {
     S.mount = opts.mount;
-    S.ui = opts.ui || '';   // v0.5.0: where this UI's own files are, e.g. 'ui/' when the UI vault is linked into a report vault (ViV)
+    S.ui = opts.ui || '';
+    // v0.5.1 (Dinis, 23 Dec: "you need to detect if the vault is opened as read only ... and not allow draining, since you
+    // will not be able to commit the changes"): the drain is offered only when the host says this vault is writable.
+    S.writable = false;
+    try { var w = opts.sg && opts.sg.app ? opts.sg.app.writable : false; S.writable = !!(w && typeof w.then === 'function' ? await w : (typeof w === 'function' ? await w() : w)); } catch (e) { S.writable = false; }   // v0.5.0: where this UI's own files are, e.g. 'ui/' when the UI vault is linked into a report vault (ViV)
     if (!document.getElementById('pa-css')) document.head.appendChild(el('style', { id: 'pa-css', text: CSS }));
     tip = document.getElementById('pa-tip') || document.body.appendChild(el('div', { class: 'tip', id: 'pa-tip' }));
     // From the PHP telemetry dashboard: try the path as written and vault-absolute, and retry while the vault connects.
