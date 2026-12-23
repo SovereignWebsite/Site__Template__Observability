@@ -87,7 +87,7 @@ def main():
     from sgit_ai.crypto.PKI__Crypto import PKI__Crypto
     pki = PKI__Crypto()
     key = pki.import_private_key_pem(open(os.path.join(data, 'identity', 'private', 'private_key.pem')).read())
-    sites = {site}
+    sites, hosts = {site}, set(pub.get('hosts') or [])
     rows, done, bad, rejected = [], {}, 0, 0
 
     def take(f):                                        # open, check and keep one lane record (from the lanes or inbox/)
@@ -99,6 +99,7 @@ def main():
         row = obs_lib.clean(ev, sites)
         at = obs_lib.received(f['file_id'])
         if row is None or at is None: rejected += 1; return
+        if 'host' in row and row['host'] not in hosts: row['host'] = '(other)'   # OV15-R2: lanes are public; keep only this site's configured hosts
         row['_at'], row['_f'] = at, f['file_id']
         rows.append(row)
 
