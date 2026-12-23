@@ -15,7 +15,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.5.1';
+  var VERSION = '0.6.0';
   var FORK = '/Site__Health__MyKneeScore/';
   var CSS = [
     ':root{color-scheme:light;--bg:#f6f5f2;--surface:#fcfcfb;--line:#e4e2dc;--line2:#d2d0c8;--ink:#0b0b0b;--ink2:#52514e;--ink3:#7a7974;--g1:#2a78d6;--g2:#eb6834;--g3:#8f8d86;--g4:#c9c7bf;--hover:#e9eef8;--map0:#ecebe6}',
@@ -70,7 +70,7 @@
   function selected() { var any = Object.keys(S.pick).length; return S.days.filter(function (d) { return !any || S.pick[d.day]; }); }
   function combine(days) {
     var A = { totals: {}, bots: {}, sources: {}, other: {}, visitors: {}, countries: {}, screens: {}, hours: {}, events: {}, values: {}, pages: {},
-      j: { visits: 0, noid: 0, per: {}, entries: {}, exits: {}, steps: {}, paths: {} }, ja: { visits: 0, noid: 0, per: {}, entries: {}, exits: {}, steps: {}, paths: {} }, cover: {} };
+      j: { visits: 0, noid: 0, per: {}, entries: {}, exits: {}, steps: {}, paths: {} }, ja: { visits: 0, noid: 0, per: {}, entries: {}, exits: {}, steps: {}, paths: {} }, cover: {}, hosts: {} };
     days.forEach(function (d) {
       add(A.totals, d.totals); add(A.bots, (d.totals || {}).bots); add(A.sources, d.sources); add(A.other, (d.sources || {}).other_sites);
       add(A.visitors, d.visitors); add(A.countries, d.countries); add(A.screens, d.screens); add(A.hours, d.hours_utc);
@@ -81,6 +81,7 @@
         (J.steps || []).forEach(function (x) { var k = x.step + '\u0001' + x.from + '\u0001' + x.to; T.steps[k] = (T.steps[k] || 0) + x.visits; });
         (J.paths || []).forEach(function (x) { T.paths[x.path] = (T.paths[x.path] || 0) + x.visits; });
       };
+      for (var hk in (d.hosts || {})) { var H = A.hosts[hk] || (A.hosts[hk] = {}); add(H, d.hosts[hk]); }
       addJ(A.j, d.journeys); addJ(A.ja, (d.automated || {}).journeys);
       var P = (d.automated || {}).pages || {};
       for (var cls in P) add(A.cover[cls] || (A.cover[cls] = {}), P[cls]);
@@ -281,6 +282,11 @@
   }
   function pageAudience(root, A) {
     var g = el('div', { class: 'grid' }), T = A.totals.views;
+    var hs = card('c12', 'Sites: which address each visit came from (client v1.5.0 on)');
+    var hrows = Object.keys(A.hosts).sort(function (a, b) { return (A.hosts[b].views || 0) - (A.hosts[a].views || 0); }).map(function (k) { var h = A.hosts[k]; return [k, h.views || 0, h.reads || 0, h.reads_10s || 0, h.visitors || 0]; });
+    hs.appendChild(hrows.length ? table(['Site address', 'Views', 'Reads', 'Reads of 10 s or more', 'Visitors (summed per day)'], hrows) : el('p', { class: 'empty', text: 'No views in the days picked.' }));
+    hs.appendChild(el('p', { class: 'small', text: '(not recorded) is every view sent before client v1.5.0, which added the address to each note.' }));
+    g.appendChild(hs);
     var src = card('c4', 'Where readers came from'); src.appendChild(bars(sorted({ 'direct or unknown': A.sources.direct || 0, 'another page of this site': A.sources.internal || 0 }).concat(sorted(A.other)), T)); g.appendChild(src);
     var sc = card('c4', 'Screens'); sc.appendChild(bars(sorted(A.screens), T)); g.appendChild(sc);
     var v = card('c4', 'Visitors (anonymous ids kept in the browser)'); v.appendChild(table(['', 'Count'], [['unique per day, summed', A.visitors.unique || 0], ['new', A.visitors.new || 0], ['returning (seen on an earlier day)', A.visitors.returning || 0], ['views from browsers without an id', A.visitors.views_without_id || 0]])); g.appendChild(v);

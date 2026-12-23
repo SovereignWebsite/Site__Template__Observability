@@ -75,4 +75,10 @@ check('journeys: steps in order, ending in (left)', {'step': 2, 'from': '/b', 't
 check('journeys carry no visitor or page-load id', 'aaaaaaaaaaaaaaaa' not in str(d) and '00000011' not in str(d))
 check('via=synthetic-* is classed synthetic, kept apart', d['totals']['bots'].get('synthetic') == 2 and d['totals']['views'] == 5)
 check('automated visitors get their own journeys and pages', d['automated']['journeys']['visits'] == 1 and d['automated']['pages']['synthetic'] == {'/': 1, '/b': 1})
+# v1.5.0: the site address (host)
+check('a host is kept', L.clean(dict(V, host='test.mykneescore.com'), S).get('host') == 'test.mykneescore.com')
+check('a host with a path is dropped', 'host' not in L.clean(dict(V, host='evil.example/x'), S))
+hv = [dict(J('00000021', '/', 'dddddddddddddddd', 1000), host='a.example'), dict(J('00000022', '/', 'eeeeeeeeeeeeeeee', 2000), host='b.example'), J('00000023', '/', 'ffffffffffffffff', 3000)]
+hd = L.aggregate(hv, '2026-12-23', 'example.org')['hosts']
+check('the report splits views by host', hd['a.example']['views'] == 1 and hd['b.example']['views'] == 1 and hd['(not recorded)']['views'] == 1)
 print('all passed' if not fails else f'{fails} failed'); sys.exit(1 if fails else 0)

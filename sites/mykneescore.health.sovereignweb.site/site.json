@@ -4,7 +4,10 @@
  "site": "mykneescore.health.sovereignweb.site",
  "hosts": [
   "mykneescore.health.sovereignweb.site",
-  "diniscruz-agent.github.io"
+  "diniscruz-agent.github.io",
+  "test.mykneescore.com",
+  "mykneescore.com",
+  "www.mykneescore.com"
  ],
  "endpoint": "https://dev.send.sgraph.ai",
  "vault_id": "looofvb7",

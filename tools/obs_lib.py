@@ -42,6 +42,7 @@ def clean(ev, sites):
     if isinstance(ev.get('via'), str) and RE_TAG.match(ev['via']): out['via'] = ev['via']
     if ev.get('agent') in AGENTS: out['agent'] = ev['agent']
     if isinstance(ev.get('country'), str) and RE_CC.match(ev['country']): out['country'] = ev['country']   # v1.2.0: from the browser's time zone
+    if isinstance(ev.get('host'), str) and RE_HOST.match(ev['host']): out['host'] = ev['host']   # v1.5.0: the site address it came from
     if isinstance(ev.get('vid'), str) and RE_VID.match(ev['vid']): out['vid'] = ev['vid']   # v1.3.0: anonymous visitor id, random, kept in the browser
     if ev['type'] == 'event':
         if not isinstance(ev.get('name'), str) or not RE_NAME.match(ev['name']): return None
@@ -128,6 +129,10 @@ def aggregate(rows, day, site, earlier_vids=frozenset()):
                 'views_without_id': sum(1 for r in views if 'vid' not in r)}
     refs = collections.Counter(r['ref'] for r in views if r['ref'] not in ('', 'self'))
     journeys = _journeys(views)
+    by_host = collections.defaultdict(lambda: {'views': 0, 'reads': 0, 'reads_10s': 0, '_vids': set()})   # v1.5: which site address has what
+    for r in views: h = by_host[r.get('host', '(not recorded)')]; h['views'] += 1; h['_vids'].add(r.get('vid'))
+    for r in reads: h = by_host[r.get('host', '(not recorded)')]; h['reads'] += 1; h['reads_10s'] += 1 if r['visible_s'] >= ENGAGED else 0
+    hosts = {k: {'views': v['views'], 'reads': v['reads'], 'reads_10s': v['reads_10s'], 'visitors': len(v['_vids'] - {None})} for k, v in sorted(by_host.items(), key=lambda kv: -kv[1]['views'])}
     auto_views = [r for r in uniq if 'agent' in r and r['type'] == 'view']
     automated = {'journeys': _journeys(auto_views),          # v1.5: automated visitors' visits, kept apart from people's
                  'pages': {a: dict(collections.Counter(r['path'] for r in auto_views if r['agent'] == a).most_common()) for a in sorted({r['agent'] for r in auto_views})}}
@@ -145,6 +150,7 @@ def aggregate(rows, day, site, earlier_vids=frozenset()):
         'hours_utc': {h: hours[h] for h in sorted(hours)},
         'pages': page_rows,
         'events': {'by_name': dict(ev_names.most_common()), 'by_value': dict(ev_values.most_common())},
+        'hosts': hosts,
         'journeys': journeys,
         'automated': automated,
         'note': f'Counts of anonymous claims: anyone can write to the lanes, so treat them as indicative. Referrers and link tags under {MIN} are folded into "other". Bots are counted apart, by the class they declare, and so is any page-load id seen on more than one page (reused-id: real browsers draw a fresh id on every load). Undeclared crawlers that draw fresh ids still count as views; reads of 10 s or more are the measure they do not inflate.',
