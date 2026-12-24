@@ -135,7 +135,9 @@ def aggregate(rows, day, site, earlier_vids=frozenset()):
     hosts = {k: {'views': v['views'], 'reads': v['reads'], 'reads_10s': v['reads_10s'], 'visitors': len(v['_vids'] - {None})} for k, v in sorted(by_host.items(), key=lambda kv: -kv[1]['views'])}
     auto_views = [r for r in uniq if 'agent' in r and r['type'] == 'view']
     automated = {'journeys': _journeys(auto_views),          # v1.5: automated visitors' visits, kept apart from people's
-                 'pages': {a: dict(collections.Counter(r['path'] for r in auto_views if r['agent'] == a).most_common()) for a in sorted({r['agent'] for r in auto_views})}}
+                 'pages': {a: dict(collections.Counter(r['path'] for r in auto_views if r['agent'] == a).most_common()) for a in sorted({r['agent'] for r in auto_views})},
+                 'events': {a: dict(collections.Counter(r['name'] for r in uniq if r.get('agent') == a and r['type'] == 'event').most_common())   # automated visitors' steps, never in people's events
+                            for a in sorted({r['agent'] for r in uniq if 'agent' in r and r['type'] == 'event'})}}
     hours = collections.Counter(r['_at'][11:13] for r in views if r.get('_at'))
     return {
         'schema': 'sg-obs/day/v1', 'site': site, 'day': day,
@@ -246,6 +248,8 @@ def render(days, site, stamp):
         out.append('<h2>Where readers came from</h2>' + _table(['Source', 'Views'], [('direct or unknown', s['direct']), ('another page of this site', s['internal'])] + list(s['other_sites'].items())))
         ev = last.get('events') or {}
         if ev.get('by_name'): out.append('<h2>Usage events</h2>' + _table(['Event', 'Count'], list(ev['by_name'].items())) + (_table(['Event = value', 'Count'], list(ev['by_value'].items())) if ev.get('by_value') else ''))
+        aev = (last.get('automated') or {}).get('events') or {}
+        if aev: out.append('<h2>Usage events by automated visitors (apart from people)</h2>' + _table(['Visitor class', 'Event', 'Count'], [(a, n, c) for a, names in aev.items() for n, c in names.items()]))
         if last['via']: out.append('<h2>Link tags</h2>' + _table(['Tag', 'Views'], list(last['via'].items())))
         vs = last.get('visitors') or {}
         if vs.get('unique'): out.append('<h2>Visitors (anonymous ids kept in the browser)</h2>' + _table(['Visitors', 'Count'], [('unique', vs['unique']), ('new', vs['new']), ('returning (seen on an earlier day)', vs['returning']), ('views from browsers without an id', vs['views_without_id'])]))
