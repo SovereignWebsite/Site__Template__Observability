@@ -27,7 +27,7 @@
   ].join('\n');
   var WHO_COLOR = { person: 'var(--g1)', synthetic: '#c47a12', webdriver: '#8a6bd1', headless: '#8a6bd1', googlebot: '#1f9d6b', bingbot: '#1f9d6b', bot: '#7f8c8d', 'reused-id': '#b0413e' };
   var colorOf = function (w) { return WHO_COLOR[w] || '#999'; };
-  var F = {}, ROWS = null, DAYS = [], loading = null, LIVE = null, SEEN = {};
+  var F = {}, ROWS = null, DAYS = [], loading = null, LIVE = null, SEEN = {}, LASTMSG = '';
   var KEEP = ['type', 'site', 'host', 'path', 'pv', 'ref', 'screen', 'agent', 'via', 'country', 'vid', 'visible_s', 'scroll', 'name', 'value', 'email', 'account'];
   var receivedAt = function (fid) { var h = String(fid || '').split('_')[0]; return /^\d+$/.test(h) ? new Date(Number(h)).toISOString().slice(0, 16) + 'Z' : ''; };
   function provisional(list) {   // notes drained but not folded yet: only the known fields, as text; marked as not checked
@@ -138,11 +138,11 @@
   function liveBar(redraw, ctx) {
     var bar = el('div', { class: 'ex-chips' });
     if (!(ctx.writable && window.MKSDrain && window.MKSDrain.drainNow)) { bar.appendChild(el('span', { class: 'small', text: 'Live view: open this vault with its vault key to drain from here.' })); return bar; }
-    var st = el('span', { class: 'small', role: 'status' });
+    var st = el('span', { class: 'small', role: 'status', text: LASTMSG });
     var tick = async function () {
-      st.textContent = 'Draining…';
-      try { var r = await window.MKSDrain.drainNow(); var n = provisional(r.seen); st.textContent = 'Last drain ' + new Date().toISOString().slice(11, 19) + ' UTC: ' + (r.records || 0) + ' new note(s)' + (n ? ', shown now' : '') + '.'; if (n) redraw(); }
-      catch (e) { st.textContent = 'Drain stopped: ' + ((e && e.message) || e); }
+      st.textContent = LASTMSG = 'Draining…';
+      try { var r = await window.MKSDrain.drainNow(); var n = provisional(r.seen); st.textContent = LASTMSG = 'Last drain ' + new Date().toISOString().slice(11, 19) + ' UTC: ' + (r.records || 0) + ' new note(s)' + (n ? ', shown now' : '') + '.'; if (n) redraw(); }
+      catch (e) { st.textContent = LASTMSG = 'Drain stopped: ' + ((e && e.message) || e); }
     };
     var btn = el('button', { class: 'ex-chip', type: 'button', text: LIVE ? '■ Stop live' : '▶ Live: drain every 30 s', onclick: function () {
       if (LIVE) { clearInterval(LIVE); LIVE = null; redraw(); return; }
