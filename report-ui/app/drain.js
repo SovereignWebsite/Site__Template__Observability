@@ -29,6 +29,8 @@
   ];
   var STEPS = ['Load the vault library (pinned, from newsroom.sgit.ai)', 'Open the data vault with its vault key', 'List the lanes (enum key)',
     'Read the drain key from identity/private/', 'Fetch and open the records (six in flight)', 'Write them, still sealed, to inbox/ and push', 'Mark them processed'];
+  var STEPS_B = ['The host does the calls (no library)', 'Reach the linked data vault (data/)', 'List its lanes (the host derives the key)',
+    'Read the drain key across the link', 'Fetch and open the records (six in flight)', 'Write them, still sealed, to this vault\'s inbox/ and push', 'Mark them processed'];
   var CSS = [
     '.dr-btn{font:600 .85rem system-ui;padding:.35rem .9rem;border-radius:8px;border:0;background:var(--g1);color:#fff;cursor:pointer}.dr-btn:disabled{opacity:.6;cursor:default}',
     '.dr-box{background:var(--surface);border:2px solid var(--g1);border-radius:12px;padding:14px 16px;margin:0 0 12px}',
@@ -132,17 +134,76 @@
     return { records: entries.length, opened: opened, kinds: kinds, file: name };
   }
 
+  // v0.8.0: the drain through the host's bridge (Dinis, 24 Dec 2026: "fix the in-app drain"). Vault apps get no network of
+  // their own (connect-src blob: data:), so every call goes through window.sg: the data vault is linked into the report vault
+  // as data/ (a declared *.link.json with its read key in .vault/owner/ro-links.json); sg.append.* with path 'data' lists,
+  // fetches and marks its lanes (the host derives the lanes' enum key from that read key); the drain key is read across
+  // the link; the records are written STILL SEALED to this report vault's own inbox/ and pushed (sg.vfs.write, sg.sync.push).
+  // tools/obs_drain.py folds that inbox/ at its next run. No key is chosen, typed or held by this page.
+  var BRIDGE = null, LINK = 'data';
+  async function drainBridge(ui) {
+    var sg = BRIDGE, t0 = performance.now();
+    ui.step(0, 'skip', 'nothing to load');
+    ui.step(1, 'run'); await sg.vfs.list(LINK); ui.step(1, 'done', 'the linked data vault (' + LINK + '/), read-only, through the host');
+    ui.step(2, 'run');
+    var entries = [], after = null;
+    for (;;) { var r = await sg.append.list(Object.assign({ path: LINK, include_content: false, limit: 200 }, after ? { after_file_id: after } : {})); entries.push.apply(entries, (r && r.entries) || []); if (!r || !r.truncated || !(r.entries || []).length) break; after = r.entries[r.entries.length - 1].file_id; }
+    var byLane = {}; entries.forEach(function (e) { (byLane[e.inbox] = byLane[e.inbox] || []).push(e.file_id); });
+    ui.step(2, 'done', entries.length + ' waiting on ' + Object.keys(byLane).length + ' lane(s)');
+    if (!entries.length) { for (var i = 3; i < STEPS.length; i++) ui.step(i, 'skip', 'nothing to do'); return { records: 0, opened: 0, kinds: {} }; }
+    ui.step(3, 'run');
+    var pem = await sg.vfs.readText(LINK + '/identity/private/private_key.pem');
+    var key = await crypto.subtle.importKey('pkcs8', unb64(pem.replace(/-----[^-]+-----/g, '').replace(/\s/g, '')), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']);
+    pem = null;
+    ui.step(3, 'done', 'RSA-OAEP, imported non-extractable');
+    ui.step(4, 'run', '0 of ' + entries.length);
+    var batches = []; Object.keys(byLane).forEach(function (t) { var ids = byLane[t]; for (var i = 0; i < ids.length; i += 50) batches.push([t, ids.slice(i, i + 50)]); });
+    var lines = [], kinds = {}, opened = 0, next = 0;
+    var openOne = async function (f) {
+      try {
+        var env = JSON.parse(atob(atob(f.content)));
+        var aes = await crypto.subtle.importKey('raw', await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, key, unb64(env.w)), 'AES-GCM', false, ['decrypt']);
+        return JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(env.i) }, aes, unb64(env.c))));
+      } catch (e) { return null; }
+    };
+    var worker = async function () {
+      while (next < batches.length) {
+        var b = batches[next++], res = await sg.append.fetch({ path: LINK, inbox: b[0], file_ids: b[1] }), files = (res && res.files) || [];
+        var evs = await Promise.all(files.map(openOne));
+        files.forEach(function (f, i) {
+          lines.push(JSON.stringify({ file_id: f.file_id, content: f.content }));
+          if (evs[i]) { opened++; var k = evs[i].type === 'event' ? 'event ' + (evs[i].name || '') : String(evs[i].type || '?'); kinds[k] = (kinds[k] || 0) + 1; }
+        });
+        ui.step(4, 'run', lines.length + ' of ' + entries.length); ui.progress(lines.length, entries.length);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(6, batches.length) }, worker));
+    ui.step(4, 'done', opened + ' opened of ' + lines.length);
+    ui.step(5, 'run');
+    var name = 'browser-' + new Date().toISOString().replace(/[:.]/g, '-') + '.jsonl';
+    var meta = { meta: { by: 'report app (bridge)', records: lines.length, secs: Math.round((performance.now() - t0) / 100) / 10 } };
+    await sg.vfs.write('inbox/' + name, [JSON.stringify(meta)].concat(lines).join('\n') + '\n');
+    await sg.sync.push();
+    ui.step(5, 'done', 'inbox/' + name + ' in this report vault');
+    ui.step(6, 'run');
+    var marks = []; Object.keys(byLane).forEach(function (t) { var ids = byLane[t]; for (var i = 0; i < ids.length; i += 100) marks.push([t, ids.slice(i, i + 100)]); });
+    for (var m of marks) await sg.append.markProcessed({ path: LINK, inbox: m[0], file_ids: m[1] });
+    ui.step(6, 'done', entries.length + ' marked');
+    return { records: entries.length, opened: opened, kinds: kinds, file: name };
+  }
+
   // The panel the dashboard shows above its pages.
   function panel(onDone) {
     if (!document.getElementById('dr-css')) document.head.appendChild(el('style', { id: 'dr-css', text: CSS }));
     var box = el('section', { class: 'dr-box', 'aria-label': 'Drain the lanes' });
     var keyNote = el('span', { class: 'small' }), status = el('span', { class: 'small', role: 'status' }), bar = el('i'), list = el('ol', { class: 'dr-steps' }), out = el('div');
     var file = el('input', { type: 'file', accept: '.json,application/json', 'aria-label': 'The keeper creds file' });
-    var run = el('button', { class: 'dr-btn', type: 'button', text: 'Drain now', disabled: KEYS ? null : '' });
+    var run = el('button', { class: 'dr-btn', type: 'button', text: 'Drain now', disabled: (KEYS || BRIDGE) ? null : '' });
     var forget = el('button', { class: 'chip', type: 'button', text: 'Forget the keys' });
     var tok = el('input', { type: 'password', autocomplete: 'off', placeholder: 'SG/Send access token, if the keys file has none', 'aria-label': 'SG/Send access token', style: 'min-width:280px;font:inherit;font-size:.8rem;padding:.2rem .5rem' });
     tok.addEventListener('change', function () { if (KEYS) { KEYS.access_token = tok.value.trim(); } tok.value = ''; tok.placeholder = KEYS && KEYS.access_token ? 'access token held in memory' : 'SG/Send access token, if the keys file has none'; });
     function showKeys() {
+      if (BRIDGE) { keyNote.textContent = 'Through this vault: the linked data vault (data/) and the host\'s lanes. No key to choose.'; run.disabled = running; forget.hidden = true; file.hidden = true; tok.hidden = true; return; }
       keyNote.textContent = KEYS ? 'Keeper keys held in this page\'s memory for data vault ' + String(KEYS.data_vault_key).split(':').pop() + '.' : 'Choose the keeper creds file (the JSON tools/obs_drain.py reads). It stays in this page\'s memory, never saved or shown.';
       run.disabled = !KEYS || running; forget.hidden = !KEYS; file.hidden = !!KEYS; tok.hidden = !KEYS;
     }
@@ -157,9 +218,9 @@
     });
     forget.addEventListener('click', function () { KEYS = null; tok.placeholder = 'SG/Send access token, if the keys file has none'; showKeys(); });
     run.addEventListener('click', function () {
-      if (running || !KEYS) return;
+      if (running || !(KEYS || BRIDGE)) return;
       running = true; showKeys(); out.textContent = ''; bar.style.width = '0';
-      list.textContent = ''; STEPS.forEach(function (t) { list.appendChild(el('li', null, t, el('small'), el('em'))); });
+      list.textContent = ''; (BRIDGE ? STEPS_B : STEPS).forEach(function (t) { list.appendChild(el('li', null, t, el('small'), el('em'))); });
       var started = performance.now(), stepT = [], done = 0;
       var timer = setInterval(function () { status.textContent = ((performance.now() - started) / 1000).toFixed(1) + ' s'; }, 100);
       var ui = {
@@ -170,9 +231,9 @@
         },
         progress: function () {}
       };
-      drain(ui).then(function (r) {
+      (BRIDGE ? drainBridge(ui) : drain(ui)).then(function (r) {
         bar.style.width = '100%'; status.textContent = 'Done in ' + ((performance.now() - started) / 1000).toFixed(1) + ' s: ' + r.records + ' record(s).';
-        if (r.records) out.appendChild(el('p', { class: 'small', text: 'Opened ' + r.opened + ': ' + Object.keys(r.kinds).sort().map(function (k) { return k + ' ' + r.kinds[k]; }).join(', ') + '. They wait, still sealed, in the data vault\'s inbox/ until the next drain run (tools/obs_drain.py) checks them and adds them to this report.' }));
+        if (r.records) out.appendChild(el('p', { class: 'small', text: 'Opened ' + r.opened + ': ' + Object.keys(r.kinds).sort().map(function (k) { return k + ' ' + r.kinds[k]; }).join(', ') + '. They wait, still sealed, in an inbox/ until the next drain run (tools/obs_drain.py) checks them and adds them to this report.' }));
         else out.appendChild(el('p', { class: 'small', text: 'Nothing was waiting in the lanes.' }));
         if (onDone) onDone(r);
       }).catch(function (e) {
@@ -185,7 +246,7 @@
     box.appendChild(el('div', { class: 'dr-row' }, run, status));
     box.appendChild(el('div', { class: 'dr-prog' }, bar));
     box.appendChild(list); box.appendChild(out);
-    box.appendChild(el('p', { class: 'small', text: 'Seven steps, six fetches in flight. Records go to the data vault still sealed; the drain script checks them and folds them in, so this button can never change the counts by itself.' }));
+    box.appendChild(el('p', { class: 'small', text: 'Seven steps, six fetches in flight. Records go to an inbox/ still sealed; the drain script checks them and folds them in, so this button can never change the counts by itself.' }));
     showKeys();
     return box;
   }
@@ -195,5 +256,6 @@
     if (KEYS || !j || !j.data_vault_key || !j.enum_key || !j.host) return false;
     KEYS = { host: j.host, data_vault_key: j.data_vault_key, enum_key: j.enum_key, access_token: j.access_token || '' }; return true;
   }
-  window.MKSDrain = { panel: panel, steps: STEPS, setKeys: setKeys };
+  function useBridge(sg) { if (sg && sg.append && sg.vfs && sg.sync) { BRIDGE = sg; return true; } return false; }
+  window.MKSDrain = { panel: panel, steps: STEPS, setKeys: setKeys, useBridge: useBridge };
 })();

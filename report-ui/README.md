@@ -23,11 +23,16 @@ Who can drain: anyone holding the report vault's key (its read key can see `keep
 report vault only with keepers; for readers, publish the counts elsewhere.
 
 ## Status, 24 Dec 2026 (tested in SG/App at dev.vault.sgraph.ai)
-- Works: send.sgit.ai's report vault (ceis0ap3) opens straight into this UI from the linked vault pzbh8snk; opened with the
-  vault key, the host reports it writable (it needs the embedded access token, `.vault/access-token.json`), the drain panel
-  appears and loads the keeper's keys from `keeper/obs-keeper.json` by itself.
-- Does not work yet: the drain itself. Vault apps run in a sandboxed frame whose content policy is `connect-src blob: data:`,
-  so drain.js's direct calls to SG/Send are refused ("Failed to fetch"). The bridge's `sg.append.*` reaches only the lanes of
-  the vault the app runs in. The fix: run the drain in the data vault (which owns the lanes), through `sg.append.list/fetch/
-  markProcessed` and `sg.vfs.write` to `inbox/`, with the lanes' enum key changed to the one the host derives from the
-  vault's read key. Not done yet. The same applies to My Knee Score's UI vault (o3cz9m6i).
+v0.8.0 works end to end for send.sgit.ai. Opened with the report vault's key (writable thanks to its embedded access
+token), "Drain now" runs through the host's bridge, because vault apps get no network of their own (`connect-src blob: data:`):
+- the data vault is linked read-only as `data/` (`data.link.json`, its read key in `.vault/owner/ro-links.json`);
+- `sg.append.list/fetch/markProcessed` with `path: 'data'` reach its lanes; the host derives the enum key from that read key,
+  so the lanes were re-registered with that derived key (24 Dec; `tools/obs_drain.py` uses it too);
+- the drain key is read across the link (`data/identity/private/private_key.pem`), the records opened in the page only to
+  count them, then written still sealed to this report vault's `inbox/` (`sg.vfs.write`, `sg.sync.push`);
+- `tools/obs_drain.py` v1.6 folds both inboxes (data and report) at its next run.
+App permissions (`.vault/app.json`): `fs.read`, `fs.write: ["inbox/"]`, `append.list`, `append.read`, `append.markProcessed`.
+No network permission. First run: 26 records in 10.7 s, folded by the script with 0 undecryptable, 0 rejected.
+`keeper/obs-keeper.json` is used only when the app is hosted statically (outside SG/App).
+Who can drain: anyone with the report vault's key; its read key also reaches the data vault's read key, so share the report
+vault only with keepers. My Knee Score's UI vault (o3cz9m6i) still has the direct-call drain, which the sandbox blocks.

@@ -16,7 +16,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.7.0';
+  var VERSION = '0.8.0';
   var FORK = null;   // v0.7.0: a path prefix for a fork, from the report vault's report.json ("fork"); none by default
   var CFG = { title: 'Readers', lead: '' };
   var CSS = [
@@ -344,7 +344,7 @@
     if (S.drainOpen) { S.drainOpen = false; draw(); return; }
     try {
       if (!window.MKSDrain) await S.loadJs(S.ui + 'app/drain.js');
-      if (S.keeper && window.MKSDrain.setKeys) window.MKSDrain.setKeys(S.keeper);
+      if (S.bridge && window.MKSDrain.useBridge) window.MKSDrain.useBridge(S.bridge); else if (S.keeper && window.MKSDrain.setKeys) window.MKSDrain.setKeys(S.keeper);
       if (!S.drainBox) S.drainBox = window.MKSDrain.panel(function () {});
       S.drainOpen = true; draw();
     } catch (e) { alert('The drain could not be loaded: ' + ((e && e.message) || e)); }
@@ -374,7 +374,10 @@
     // v0.7.0: per-site settings (report.json: title, lead, fork) and, when opened writable, the keeper's drain keys
     // (keeper/obs-keeper.json: host, data_vault_key, enum_key), so the vault key alone is enough to drain (Dinis, 24 Dec 2026).
     try { var rc = await read('report.json'); if (rc.title) CFG.title = String(rc.title); if (rc.lead) CFG.lead = String(rc.lead); if (rc.fork) FORK = String(rc.fork); } catch (e) { }
-    if (S.writable) { try { S.keeper = await read('keeper/obs-keeper.json'); } catch (e) { S.keeper = null; } }
+    // v0.8.0: inside SG/App the drain goes through the host (sg.append with the linked data/ vault); keeper/obs-keeper.json is
+    // only for static hosting, where the page may call SG/Send itself.
+    S.bridge = (S.writable && opts.sg && opts.sg.append) ? opts.sg : null;
+    if (S.writable && !S.bridge) { try { S.keeper = await read('keeper/obs-keeper.json'); } catch (e) { S.keeper = null; } }
     var both = await Promise.all([read('latest.json'), read(S.ui + 'app/world.json')]);
     S.latest = both[0]; S.world = both[1];
     var names = (S.latest.days || []).map(function (d) { return d.day; }).filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); });

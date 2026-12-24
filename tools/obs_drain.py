@@ -105,8 +105,11 @@ def main():
 
     # v1.5: records a browser drained (report app, "Drain now") wait in the data vault's inbox/, still sealed. They are
     # opened and checked here exactly as the lanes' records, then the inbox files are removed in the same commit.
-    inbox_dir, inbox_files, from_inbox = os.path.join(data, 'inbox'), [], 0
-    if os.path.isdir(inbox_dir):
+    # v1.6: the report app inside SG/App drains through the host and parks its records in the REPORT vault's inbox/ (the app
+    # can write only to the vault it runs in); both inboxes are folded the same way.
+    inbox_files, from_inbox = [], 0
+    for inbox_dir in (os.path.join(data, 'inbox'), os.path.join(rep, 'inbox')):
+        if not os.path.isdir(inbox_dir): continue
         for fn in sorted(os.listdir(inbox_dir)):
             if not fn.endswith('.jsonl'): continue
             for line in open(os.path.join(inbox_dir, fn)):
