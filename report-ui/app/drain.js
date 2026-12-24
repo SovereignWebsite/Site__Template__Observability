@@ -39,7 +39,9 @@
     '.dr-steps small{margin-left:.4rem;color:var(--ink3);font-weight:400}.dr-steps em{margin-left:.4rem;font-style:normal;color:var(--ink3);font-size:.78rem}',
     '.dr-steps li.done::marker{content:"✓  "}.dr-steps li.skip::marker{content:"–  "}.dr-steps li.err::marker{content:"✗  "}',
     '.dr-prog{height:6px;background:var(--line);border-radius:3px;overflow:hidden}.dr-prog i{display:block;height:100%;width:0;background:var(--g1);transition:width .2s}',
-    '.dr-box input[type=file]{font-size:.8rem}'
+    '.dr-box input[type=file]{font-size:.8rem}',
+    '.dr-det{margin:.6rem 0}.dr-det summary{cursor:pointer;font-weight:600;font-size:.88rem}.dr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:.5rem 0}',
+    '.dr-tw h3{font-size:.8rem;margin:.4rem 0 .2rem;text-transform:uppercase;letter-spacing:.04em}.dr-tw{overflow-x:auto}.dr-t{border-collapse:collapse;font-size:.8rem;width:100%}.dr-t th,.dr-t td{text-align:left;padding:2px 6px;border-bottom:1px solid var(--line)}'
   ].join('\n');
   var KEYS = null, libP = null, running = false;
   var enc = new TextEncoder(), dec = new TextDecoder();
@@ -142,7 +144,7 @@
   // tools/obs_drain.py folds that inbox/ at its next run. No key is chosen, typed or held by this page.
   var BRIDGE = null, LINK = 'data';
   async function drainBridge(ui) {
-    var sg = BRIDGE, t0 = performance.now();
+    var sg = BRIDGE, t0 = performance.now(), times = {};
     ui.step(0, 'skip', 'nothing to load');
     ui.step(1, 'run'); await sg.vfs.list(LINK); ui.step(1, 'done', 'the linked data vault (' + LINK + '/), read-only, through the host');
     ui.step(2, 'run');
@@ -158,7 +160,7 @@
     ui.step(3, 'done', 'RSA-OAEP, imported non-extractable');
     ui.step(4, 'run', '0 of ' + entries.length);
     var batches = []; Object.keys(byLane).forEach(function (t) { var ids = byLane[t]; for (var i = 0; i < ids.length; i += 50) batches.push([t, ids.slice(i, i + 50)]); });
-    var lines = [], kinds = {}, opened = 0, next = 0;
+    var lines = [], kinds = {}, opened = 0, next = 0, seen = [];
     var openOne = async function (f) {
       try {
         var env = JSON.parse(atob(atob(f.content)));
@@ -172,6 +174,7 @@
         var evs = await Promise.all(files.map(openOne));
         files.forEach(function (f, i) {
           lines.push(JSON.stringify({ file_id: f.file_id, content: f.content }));
+          if (evs[i]) { seen.push({ lane: b[0], at: f.created_at || f.timestamp || '', ev: evs[i] }); } else { seen.push({ lane: b[0], bad: true }); }
           if (evs[i]) { opened++; var k = evs[i].type === 'event' ? 'event ' + (evs[i].name || '') : String(evs[i].type || '?'); kinds[k] = (kinds[k] || 0) + 1; }
         });
         ui.step(4, 'run', lines.length + ' of ' + entries.length); ui.progress(lines.length, entries.length);
@@ -182,14 +185,36 @@
     ui.step(5, 'run');
     var name = 'browser-' + new Date().toISOString().replace(/[:.]/g, '-') + '.jsonl';
     var meta = { meta: { by: 'report app (bridge)', records: lines.length, secs: Math.round((performance.now() - t0) / 100) / 10 } };
+    var tw = performance.now();
     await sg.vfs.write('inbox/' + name, [JSON.stringify(meta)].concat(lines).join('\n') + '\n');
-    await sg.sync.push();
-    ui.step(5, 'done', 'inbox/' + name + ' in this report vault');
+    var tp = performance.now(); await sg.sync.push(); var te = performance.now();
+    ui.step(5, 'done', 'inbox/' + name + ': written in ' + Math.round(tp - tw) + ' ms, pushed by the host in ' + Math.round(te - tp) + ' ms');
     ui.step(6, 'run');
     var marks = []; Object.keys(byLane).forEach(function (t) { var ids = byLane[t]; for (var i = 0; i < ids.length; i += 100) marks.push([t, ids.slice(i, i + 100)]); });
-    for (var m of marks) await sg.append.markProcessed({ path: LINK, inbox: m[0], file_ids: m[1] });
+    var nm = 0, marker = async function () { while (nm < marks.length) { var m = marks[nm++]; await sg.append.markProcessed({ path: LINK, inbox: m[0], file_ids: m[1] }); } };
+    await Promise.all(Array.from({ length: Math.min(6, marks.length) }, marker));   // v0.8.1: in parallel, six in flight
     ui.step(6, 'done', entries.length + ' marked');
-    return { records: entries.length, opened: opened, kinds: kinds, file: name };
+    return { records: entries.length, opened: opened, kinds: kinds, file: name, seen: seen, timings: times };
+  }
+
+  // v0.8.1: what was drained, in this page only (Dinis, 24 Dec 2026: "show more details of what was drained"). Built with
+  // textContent only: every value came from a stranger's note.
+  function details(seen) {
+    var wrap = el('details', { class: 'dr-det' }); wrap.appendChild(el('summary', { text: 'What was drained (' + seen.length + ' record(s), shown here only, never saved)' }));
+    var cnt = function (f) { var m = {}; seen.forEach(function (x) { var k = x.bad ? '(not opened)' : f(x.ev); if (k != null) m[k] = (m[k] || 0) + 1; }); return Object.keys(m).sort(function (a, b) { return m[b] - m[a]; }).map(function (k) { return [k, m[k]]; }); };
+    var table = function (title, head, rows) { var t = el('table', { class: 'dr-t' }), tr = el('tr'); head.forEach(function (h) { tr.appendChild(el('th', { text: h })); }); t.appendChild(tr);
+      rows.forEach(function (r) { var row = el('tr'); r.forEach(function (c) { row.appendChild(el('td', { text: String(c == null ? '' : c) })); }); t.appendChild(row); }); return el('div', { class: 'dr-tw' }, el('h3', { text: title }), t); };
+    var who = function (e) { return e.agent ? 'automated: ' + e.agent : (String(e.via || '').indexOf('synthetic') === 0 ? 'automated: synthetic' : 'person'); };
+    var grid = el('div', { class: 'dr-grid' });
+    grid.appendChild(table('By kind', ['Kind', 'Records'], cnt(function (e) { return e.type === 'event' ? 'event ' + (e.name || '') : e.type; })));
+    grid.appendChild(table('By visitor', ['Visitor', 'Records'], cnt(who)));
+    grid.appendChild(table('By page', ['Page', 'Records'], cnt(function (e) { return e.path; }).slice(0, 15)));
+    grid.appendChild(table('By lane', ['Lane', 'Records'], (function () { var m = {}; seen.forEach(function (x) { var k = 'lane ' + String(x.lane).slice(0, 8); m[k] = (m[k] || 0) + 1; }); return Object.keys(m).sort().map(function (k) { return [k, m[k]]; }); })()));
+    wrap.appendChild(grid);
+    wrap.appendChild(table('Every record', ['#', 'Kind', 'Page', 'Visitor', 'Screen', 'Country', 'Seconds visible', 'Source'], seen.map(function (x, i) {
+      var e = x.ev || {}; return x.bad ? [i + 1, '(not opened)', '', '', '', '', '', ''] : [i + 1, e.type === 'event' ? 'event ' + (e.name || '') : e.type, e.path, who(e), e.screen, e.country || '', e.visible_s != null ? e.visible_s : '', e.ref === '' ? 'direct' : e.ref === 'self' ? 'internal' : (e.ref || '')];
+    })));
+    return wrap;
   }
 
   // The panel the dashboard shows above its pages.
@@ -235,6 +260,7 @@
         bar.style.width = '100%'; status.textContent = 'Done in ' + ((performance.now() - started) / 1000).toFixed(1) + ' s: ' + r.records + ' record(s).';
         if (r.records) out.appendChild(el('p', { class: 'small', text: 'Opened ' + r.opened + ': ' + Object.keys(r.kinds).sort().map(function (k) { return k + ' ' + r.kinds[k]; }).join(', ') + '. They wait, still sealed, in an inbox/ until the next drain run (tools/obs_drain.py) checks them and adds them to this report.' }));
         else out.appendChild(el('p', { class: 'small', text: 'Nothing was waiting in the lanes.' }));
+        if (r.seen && r.seen.length) out.appendChild(details(r.seen));
         if (onDone) onDone(r);
       }).catch(function (e) {
         status.textContent = 'Stopped: ' + ((e && e.message) || e); var cur = list.querySelector('.run'); if (cur) cur.className = 'err';

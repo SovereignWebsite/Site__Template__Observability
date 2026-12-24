@@ -13,6 +13,9 @@ report for send.sgit.ai".
   (Dinis, 24 Dec 2026). The data vault's embedded access token (`.vault/access-token.json`) is used for the writes;
   otherwise the panel asks for one, kept in memory only. Records go to the data vault's `inbox/` still sealed;
   `tools/obs_drain.py` folds them in at its next run.
+- `app/explore.js` v0.9.0: Explore, every chart a filter (day, hour, visitor class, kind, page, source, screen, country) and
+  the rows newest first, read in the browser from the linked data vault's cleaned rows (`data/events/<day>.jsonl`). Needs SG/App.
+- `report.json` may also carry `events_about`, the site's own words for its steps (Events tab).
 - `app/world.json`: country outlines, Natural Earth (public domain).
 
 A report vault that links this UI holds: `days/`, `latest.json`, `index.html` (from the drain), `report.json`,

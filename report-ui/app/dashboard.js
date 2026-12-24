@@ -16,7 +16,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.8.0';
+  var VERSION = '0.9.0';
   var FORK = null;   // v0.7.0: a path prefix for a fork, from the report vault's report.json ("fork"); none by default
   var CFG = { title: 'Readers', lead: '' };
   var CSS = [
@@ -46,7 +46,7 @@
     '.drlink{font-size:.85rem;font-weight:600;color:var(--g1);text-decoration:none;padding:.35rem .6rem;border:1px solid var(--g1);border-radius:8px}.drlink:hover,.drlink:focus{background:var(--hover)}',
     '.empty{color:var(--ink3);font-size:.86rem}footer{margin-top:20px;font-size:.78rem;color:var(--ink3);max-width:86ch}'
   ].join('\n');
-  var PAGES = [['overview', 'Overview'], ['journeys', 'Journeys'], ['pages', 'Pages'], ['audience', 'Audience'], ['events', 'Events'], ['days', 'Days'], ['method', 'How it is made']];
+  var PAGES = [['overview', 'Overview'], ['explore', 'Explore'], ['journeys', 'Journeys'], ['pages', 'Pages'], ['audience', 'Audience'], ['events', 'Events'], ['days', 'Days'], ['method', 'How it is made']];
   var S = { page: 'overview', pick: {}, site: 'both', who: 'people', latest: null, days: [], world: null };
   var tip;
 
@@ -297,11 +297,17 @@
     var b = card('c12', 'Automated visitors, kept apart (by the class they declare)'); b.appendChild(bars(sorted(A.bots))); g.appendChild(b);
     root.appendChild(g); m.appendChild(worldMap(A));
   }
+  function pageExplore(root) {
+    var go = function () { window.OBSExplore.render(root, { sg: S.sg }); };
+    if (window.OBSExplore) go(); else S.loadJs(S.ui + 'app/explore.js').then(go, function (e) { root.appendChild(el('p', { class: 'small', text: 'Explore could not be loaded: ' + ((e && e.message) || e) })); });
+  }
   function pageEvents(root, A) {
     var g = el('div', { class: 'grid' });
     var e = card('c6', 'Usage events'); e.appendChild(bars(sorted(A.events))); g.appendChild(e);
     var v = card('c6', 'Event values'); v.appendChild(bars(sorted(A.values))); g.appendChild(v);
-    var n = card('c12', 'What they are'); n.appendChild(el('p', { class: 'small', text: 'quiz.started and quiz.finished: the home quiz; signin.started, signin.ok and signin.failed: Google sign-in; drive.read: reading saved scores from Google Drive, with a time bucket. Never an answer, a score, a profile field, a name, an email or an account id.' })); g.appendChild(n);
+    var au = {}; selected().forEach(function (d) { var ae = (d.automated && d.automated.events) || {}; Object.keys(ae).forEach(function (cls) { Object.keys(ae[cls]).forEach(function (nm) { var k = nm + ' (' + cls + ')'; au[k] = (au[k] || 0) + ae[cls][nm]; }); }); });
+    var a2 = card('c12', 'Steps by automated visitors, kept apart'); a2.appendChild(Object.keys(au).length ? bars(sorted(au)) : el('p', { class: 'small', text: 'None in the days picked.' })); g.appendChild(a2);
+    var n = card('c12', 'What they are'); n.appendChild(el('p', { class: 'small', text: CFG.events_about || 'The steps this site counts, by name: never the content of a step, a name, an email or an account id.' })); g.appendChild(n);
     root.appendChild(g);
   }
   function pageDays(root) {
@@ -333,11 +339,11 @@
     if (S.writable) nav.appendChild(el('a', { href: '#', class: 'drlink', role: 'button', 'aria-expanded': String(!!S.drainOpen), onclick: function (e) { e.preventDefault(); toggleDrain(); }, text: S.drainOpen ? 'Hide the drain' : '⬇ Drain now (keeper)' }));
     else nav.appendChild(el('span', { class: 'small', title: 'Draining writes to the vaults, so it needs this vault opened with its vault key, not a read key.', text: 'Read-only: open with the vault key to drain' }));
     if (S.drainOpen && S.drainBox) w.appendChild(S.drainBox);
-    if (S.page !== 'days' && S.page !== 'method') w.appendChild(filterBar());
+    if (S.page !== 'days' && S.page !== 'method' && S.page !== 'explore') w.appendChild(filterBar());
     var body = el('div'); w.appendChild(body);
     w.appendChild(el('footer', { text: 'Counts only. No row, visitor code, IP address, cookie or time finer than the hour is in this vault. Readers are a floor: Do Not Track, Global Privacy Control, Pause and blockers send nothing. Every note is an untrusted claim: the lane tokens are public.' }));
     m.appendChild(w);
-    ({ overview: pageOverview, journeys: pageJourneys, pages: pagePages, audience: pageAudience, events: pageEvents, days: pageDays, method: pageMethod })[S.page](body, A);
+    ({ overview: pageOverview, explore: pageExplore, journeys: pageJourneys, pages: pagePages, audience: pageAudience, events: pageEvents, days: pageDays, method: pageMethod })[S.page](body, A);
   }
   // The in-app drain (app/drain.js), loaded only when asked for; its panel survives redraws.
   async function toggleDrain() {
@@ -350,7 +356,7 @@
     } catch (e) { alert('The drain could not be loaded: ' + ((e && e.message) || e)); }
   }
   async function render(opts) {
-    S.mount = opts.mount;
+    S.mount = opts.mount; S.sg = opts.sg || null;
     S.ui = opts.ui || '';
     // v0.5.1 (Dinis, 23 Dec: "you need to detect if the vault is opened as read only ... and not allow draining, since you
     // will not be able to commit the changes"): the drain is offered only when the host says this vault is writable.
@@ -373,7 +379,7 @@
     S.loadJs = opts.sg && opts.sg.loadJs ? function (p) { return opts.sg.loadJs(p); } : function (p) { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = p; s.onload = ok; s.onerror = function () { no(new Error(p + ' could not be loaded')); }; document.head.appendChild(s); }); };
     // v0.7.0: per-site settings (report.json: title, lead, fork) and, when opened writable, the keeper's drain keys
     // (keeper/obs-keeper.json: host, data_vault_key, enum_key), so the vault key alone is enough to drain (Dinis, 24 Dec 2026).
-    try { var rc = await read('report.json'); if (rc.title) CFG.title = String(rc.title); if (rc.lead) CFG.lead = String(rc.lead); if (rc.fork) FORK = String(rc.fork); } catch (e) { }
+    try { var rc = await read('report.json'); if (rc.title) CFG.title = String(rc.title); if (rc.lead) CFG.lead = String(rc.lead); if (rc.fork) FORK = String(rc.fork); if (rc.events_about) CFG.events_about = String(rc.events_about); } catch (e) { }
     // v0.8.0: inside SG/App the drain goes through the host (sg.append with the linked data/ vault); keeper/obs-keeper.json is
     // only for static hosting, where the page may call SG/Send itself.
     S.bridge = (S.writable && opts.sg && opts.sg.append) ? opts.sg : null;
