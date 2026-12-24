@@ -18,7 +18,7 @@ import argparse, base64, datetime, json, os, subprocess, sys, urllib.error, urll
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import obs_lib  # noqa: E402
+import obs_lib, obs_people  # noqa: E402
 
 
 def post(host, vault_id, op, body, enum_key):
@@ -125,6 +125,14 @@ def main():
                 done.setdefault(inbox, []).append(f['file_id'])
                 take(f)
 
+    # v1.7.0: shared names, emails and account ids never stay in the data vault (whose history cannot be rebuilt): they move
+    # to the small people vault (tools/obs_people.py), keyed by the row's file id, which a removal can rebuild fresh.
+    people_recs = obs_people.split(rows)
+    if people_recs:
+        pdir = obs_people.ensure(o.work, site, c, host, token)
+        obs_people.append(pdir, people_recs)
+        commit_push(pdir, f'drain {stamp}: {len(people_recs)} shared identity record(s)', token)
+        if not os.path.exists(os.path.join(rep, 'people.link.json')): obs_people.link_into_report(rep, c['people_vault_key'])
     touched = set()
     ev_dir = os.path.join(data, 'events'); os.makedirs(ev_dir, exist_ok=True)
     for day in sorted({obs_lib.day_of(r['_at']) for r in rows}):

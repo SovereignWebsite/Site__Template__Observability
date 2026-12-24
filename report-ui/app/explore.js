@@ -28,7 +28,7 @@
   var WHO_COLOR = { person: 'var(--g1)', synthetic: '#c47a12', webdriver: '#8a6bd1', headless: '#8a6bd1', googlebot: '#1f9d6b', bingbot: '#1f9d6b', bot: '#7f8c8d', 'reused-id': '#b0413e' };
   var colorOf = function (w) { return WHO_COLOR[w] || '#999'; };
   var F = {}, ROWS = null, DAYS = [], loading = null, LIVE = null, SEEN = {}, LASTMSG = '';
-  var KEEP = ['type', 'site', 'host', 'path', 'pv', 'ref', 'screen', 'agent', 'via', 'country', 'vid', 'visible_s', 'scroll', 'name', 'value', 'email', 'account'];
+  var KEEP = ['type', 'site', 'host', 'path', 'pv', 'ref', 'screen', 'agent', 'via', 'country', 'vid', 'visible_s', 'scroll', 'name', 'value', 'email', 'account', 'person_name'];
   var receivedAt = function (fid) { var h = String(fid || '').split('_')[0]; return /^\d+$/.test(h) ? new Date(Number(h)).toISOString().slice(0, 16) + 'Z' : ''; };
   function provisional(list) {   // notes drained but not folded yet: only the known fields, as text; marked as not checked
     var added = 0;
@@ -47,7 +47,7 @@
       r._who = String(r.via || '').indexOf('synthetic') === 0 ? 'synthetic' : r.agent ? String(r.agent) : (r.pv && pages[r.pv] && Object.keys(pages[r.pv]).length > 1) ? 'reused-id' : 'person';
       r._kind = r.type === 'event' ? 'event ' + (r.name || '') : r.type;
       r._src = r.ref === '' || r.ref == null ? 'direct' : r.ref === 'self' ? 'internal' : String(r.ref);
-      r._id = r.email || r.account || '';
+      r._id = r.person_name ? r.person_name + (r.email ? ' <' + r.email + '>' : '') : (r.email || r.account || '');
     });
   }
 
@@ -72,6 +72,13 @@
       texts.forEach(function (t) { t.split('\n').forEach(function (l) { if (!l) return; try { var r = JSON.parse(l); if (r && typeof r === 'object' && typeof r.type === 'string') rows.push(r); } catch (e) { } }); });
       var pages = {};
       rows.forEach(function (r) { if (r.pv && r.type !== 'event') { (pages[r.pv] = pages[r.pv] || {})[r.path] = 1; } });
+      // v0.11.0: who is who, from the linked people vault (people/), joined here by the note's file id; never stored elsewhere
+      try {
+        var pn = ((await ctx.sg.vfs.list('people/people')) || []).map(function (x) { return String(typeof x === 'string' ? x : (x.name || x.path || '')).split('/').pop(); }).filter(function (n) { return /\.jsonl$/.test(n); });
+        var ptexts = await Promise.all(pn.map(function (n) { return ctx.sg.vfs.readText('people/people/' + n).catch(function () { return ''; }); }));
+        var byF = {}; ptexts.forEach(function (t) { t.split('\n').forEach(function (l) { try { var x = JSON.parse(l); if (x && x._f) byF[x._f] = x; } catch (e) { } }); });
+        rows.forEach(function (r) { var x = byF[r._f]; if (x) { ['email', 'account', 'person_name'].forEach(function (k) { if (typeof x[k] === 'string') r[k] = x[k].slice(0, 254); }); } });
+      } catch (e) { }
       classify(rows, pages);
       rows.forEach(function (r) { if (r._f) SEEN[r._f] = 1; });
       DAYS = names.map(function (n) { return n.slice(0, 10); });

@@ -7,7 +7,7 @@ field fails. Nothing a record carries is ever rendered as HTML without escaping.
 import collections, datetime, html, json, re, statistics
 
 SCREENS = {'phone', 'tablet', 'desktop'}
-AGENTS = {'webdriver', 'headless', 'googlebot', 'bingbot', 'bot'}
+AGENTS = {'webdriver', 'headless', 'googlebot', 'bingbot', 'bot', 'synthetic'}   # v1.7.0: a synthetic user marked by the page
 RE_PV = re.compile(r'^[0-9a-f]{8}$')
 RE_HOST = re.compile(r'^[a-z0-9.-]{1,100}(:[0-9]{1,5})?$')
 RE_TAG = re.compile(r'^[a-z0-9._-]{1,40}$')
@@ -21,6 +21,7 @@ RE_VALUE = re.compile(r'^[a-z0-9_.-]{1,24}$')
 RE_PATH = re.compile(r'^/[^\s?#<>"\\]{0,199}$')
 RE_EMAIL = re.compile(r'^[^@\s<>"]{1,64}@[^@\s<>"]{1,189}$')   # v1.6.0: shared only by the person's choice
 RE_ACCOUNT = re.compile(r'^[A-Za-z0-9._:@-]{1,64}$')
+RE_PERSON = re.compile(r"^[^\W\d_](?:[^\W\d_]|[ .'-]){0,79}$")   # v1.7.0: a tester's name, letters of any script
 ENGAGED = 10   # a read with at least this many seconds visible: a measure that a fast crawl does not inflate
 MIN = 5   # a referrer or link tag seen fewer times than this is folded into "other"
 
@@ -49,7 +50,8 @@ def clean(ev, sites, identity=False):
     if isinstance(ev.get('vid'), str) and RE_VID.match(ev['vid']): out['vid'] = ev['vid']
     if identity:
         if isinstance(ev.get('email'), str) and len(ev['email']) <= 254 and RE_EMAIL.match(ev['email']): out['email'] = ev['email'].lower()
-        if isinstance(ev.get('account'), str) and RE_ACCOUNT.match(ev['account']): out['account'] = ev['account']   # v1.3.0: anonymous visitor id, random, kept in the browser
+        if isinstance(ev.get('account'), str) and RE_ACCOUNT.match(ev['account']): out['account'] = ev['account']
+        if isinstance(ev.get('person_name'), str) and RE_PERSON.match(ev['person_name']): out['person_name'] = ev['person_name']   # v1.3.0: anonymous visitor id, random, kept in the browser
     if ev['type'] == 'event':
         if not isinstance(ev.get('name'), str) or not RE_NAME.match(ev['name']): return None
         out['name'] = ev['name']

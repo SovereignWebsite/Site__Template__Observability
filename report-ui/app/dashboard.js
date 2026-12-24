@@ -16,7 +16,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.10.0';
+  var VERSION = '0.11.0';
   var FORK = null;   // v0.7.0: a path prefix for a fork, from the report vault's report.json ("fork"); none by default
   var CFG = { title: 'Readers', lead: '' };
   var CSS = [

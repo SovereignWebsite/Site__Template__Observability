@@ -85,6 +85,14 @@ check('email and account are kept when identity is on', L.clean(dict(V, email='A
 check('a bad email is dropped', 'email' not in L.clean(dict(V, email='<x>@y'), S, identity=True))
 di = L.aggregate([dict(J('00000031', '/', None, 1), email='me@x.org')], '2026-12-17', 'example.org')
 check('identified visitors are counted', di['identified'] == {'me@x.org': {'views': 1, 'reads': 0, 'events': 0}})
+# v1.7.0: testers' names, synthetic users, and the people vault split
+check('a tester name is kept when identity is on', L.clean(dict(V, person_name='Zoë O\'Neil'), S, identity=True).get('person_name') == "Zoë O'Neil")
+check('a name with markup is dropped', 'person_name' not in L.clean(dict(V, person_name='<b>x</b>'), S, identity=True))
+check('agent synthetic is accepted', L.clean(dict(V, agent='synthetic'), S).get('agent') == 'synthetic')
+import obs_people as P
+rs = [dict(V, _f='1_a', _at='2026-12-24T10:00Z', email='a@b.co', person_name='Al', vid='aaaaaaaaaaaaaaaa'), dict(V, _f='2_b', _at='2026-12-24T10:01Z')]
+pr = P.split(rs)
+check('identity leaves the rows for the people vault', 'email' not in rs[0] and 'person_name' not in rs[0] and pr == [{'_f': '1_a', '_at': '2026-12-24T10:00Z', 'vid': 'aaaaaaaaaaaaaaaa', 'email': 'a@b.co', 'person_name': 'Al'}])
 # v1.5.0: the site address (host)
 check('a host is kept', L.clean(dict(V, host='test.mykneescore.com'), S).get('host') == 'test.mykneescore.com')
 check('a host with a path is dropped', 'host' not in L.clean(dict(V, host='evil.example/x'), S))
