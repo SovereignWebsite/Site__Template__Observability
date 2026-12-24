@@ -96,7 +96,7 @@ def main():
             ev = json.loads(pki.hybrid_decrypt(key, base64.b64decode(f['content']).decode())['plaintext'])
         except Exception:
             bad += 1; return
-        row = obs_lib.clean(ev, sites)
+        row = obs_lib.clean(ev, sites, identity=pub.get('identity') in ('opt-in', 'default-on'))
         at = obs_lib.received(f['file_id'])
         if row is None or at is None: rejected += 1; return
         if 'host' in row and row['host'] not in hosts: row['host'] = '(other)'   # OV15-R2: lanes are public; keep only this site's configured hosts

@@ -174,7 +174,7 @@
         var evs = await Promise.all(files.map(openOne));
         files.forEach(function (f, i) {
           lines.push(JSON.stringify({ file_id: f.file_id, content: f.content }));
-          if (evs[i]) { seen.push({ lane: b[0], at: f.created_at || f.timestamp || '', ev: evs[i] }); } else { seen.push({ lane: b[0], bad: true }); }
+          if (evs[i]) { seen.push({ lane: b[0], file_id: f.file_id, ev: evs[i] }); } else { seen.push({ lane: b[0], file_id: f.file_id, bad: true }); }
           if (evs[i]) { opened++; var k = evs[i].type === 'event' ? 'event ' + (evs[i].name || '') : String(evs[i].type || '?'); kinds[k] = (kinds[k] || 0) + 1; }
         });
         ui.step(4, 'run', lines.length + ' of ' + entries.length); ui.progress(lines.length, entries.length);
@@ -282,6 +282,32 @@
     if (KEYS || !j || !j.data_vault_key || !j.enum_key || !j.host) return false;
     KEYS = { host: j.host, data_vault_key: j.data_vault_key, enum_key: j.enum_key, access_token: j.access_token || '' }; return true;
   }
+  // v0.10.0: for Explore's near real-time view. drainNow runs the bridge drain without the panel; openInbox opens the
+  // records already drained but not yet folded by tools/obs_drain.py (this report vault's inbox/), in this page only.
+  var quietUI = { step: function () {}, progress: function () {} };
+  async function drainNow() { if (!BRIDGE || running) return { records: 0, seen: [] }; running = true; try { return await drainBridge(quietUI); } finally { running = false; } }
+  async function openInbox() {
+    if (!BRIDGE) return [];
+    var sg = BRIDGE, names = [];
+    try { names = ((await sg.vfs.list('inbox')) || []).map(function (x) { return String(typeof x === 'string' ? x : (x.name || x.path || '')).split('/').pop(); }).filter(function (n) { return /\.jsonl$/.test(n); }); } catch (e) { return []; }
+    if (!names.length) return [];
+    var pem = await sg.vfs.readText(LINK + '/identity/private/private_key.pem');
+    var key = await crypto.subtle.importKey('pkcs8', unb64(pem.replace(/-----[^-]+-----/g, '').replace(/\s/g, '')), { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']); pem = null;
+    var out = [];
+    for (var n of names) {
+      var text = ''; try { text = await sg.vfs.readText('inbox/' + n); } catch (e) { continue; }
+      var recs = text.split('\n').map(function (l) { try { return JSON.parse(l); } catch (e) { return null; } }).filter(function (r) { return r && typeof r.file_id === 'string' && typeof r.content === 'string'; });
+      var evs = await Promise.all(recs.map(async function (f) {
+        try {
+          var env = JSON.parse(atob(atob(f.content)));
+          var aes = await crypto.subtle.importKey('raw', await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, key, unb64(env.w)), 'AES-GCM', false, ['decrypt']);
+          return JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(env.i) }, aes, unb64(env.c))));
+        } catch (e) { return null; }
+      }));
+      recs.forEach(function (f, i) { if (evs[i]) out.push({ file_id: f.file_id, ev: evs[i] }); });
+    }
+    return out;
+  }
   function useBridge(sg) { if (sg && sg.append && sg.vfs && sg.sync) { BRIDGE = sg; return true; } return false; }
-  window.MKSDrain = { panel: panel, steps: STEPS, setKeys: setKeys, useBridge: useBridge };
+  window.MKSDrain = { panel: panel, steps: STEPS, setKeys: setKeys, useBridge: useBridge, drainNow: drainNow, openInbox: openInbox };
 })();

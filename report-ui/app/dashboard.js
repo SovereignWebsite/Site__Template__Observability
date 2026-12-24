@@ -16,7 +16,7 @@
  */
 (function () {
   'use strict';
-  var VERSION = '0.9.0';
+  var VERSION = '0.10.0';
   var FORK = null;   // v0.7.0: a path prefix for a fork, from the report vault's report.json ("fork"); none by default
   var CFG = { title: 'Readers', lead: '' };
   var CSS = [
@@ -298,7 +298,7 @@
     root.appendChild(g); m.appendChild(worldMap(A));
   }
   function pageExplore(root) {
-    var go = function () { window.OBSExplore.render(root, { sg: S.sg }); };
+    var go = function () { window.OBSExplore.render(root, { sg: S.sg, writable: S.writable, ui: S.ui, loadJs: S.loadJs }); };
     if (window.OBSExplore) go(); else S.loadJs(S.ui + 'app/explore.js').then(go, function (e) { root.appendChild(el('p', { class: 'small', text: 'Explore could not be loaded: ' + ((e && e.message) || e) })); });
   }
   function pageEvents(root, A) {
@@ -341,7 +341,7 @@
     if (S.drainOpen && S.drainBox) w.appendChild(S.drainBox);
     if (S.page !== 'days' && S.page !== 'method' && S.page !== 'explore') w.appendChild(filterBar());
     var body = el('div'); w.appendChild(body);
-    w.appendChild(el('footer', { text: 'Counts only. No row, visitor code, IP address, cookie or time finer than the hour is in this vault. Readers are a floor: Do Not Track, Global Privacy Control, Pause and blockers send nothing. Every note is an untrusted claim: the lane tokens are public.' }));
+    w.appendChild(el('footer', { text: (CFG.identity ? 'People may choose to share their email and account id (the site asks them); those appear only under Shared identity. ' : '') + 'Counts only. No row, visitor code, IP address, cookie or time finer than the hour is in this vault. Readers are a floor: Do Not Track, Global Privacy Control, Pause and blockers send nothing. Every note is an untrusted claim: the lane tokens are public.' }));
     m.appendChild(w);
     ({ overview: pageOverview, explore: pageExplore, journeys: pageJourneys, pages: pagePages, audience: pageAudience, events: pageEvents, days: pageDays, method: pageMethod })[S.page](body, A);
   }
@@ -379,7 +379,7 @@
     S.loadJs = opts.sg && opts.sg.loadJs ? function (p) { return opts.sg.loadJs(p); } : function (p) { return new Promise(function (ok, no) { var s = document.createElement('script'); s.src = p; s.onload = ok; s.onerror = function () { no(new Error(p + ' could not be loaded')); }; document.head.appendChild(s); }); };
     // v0.7.0: per-site settings (report.json: title, lead, fork) and, when opened writable, the keeper's drain keys
     // (keeper/obs-keeper.json: host, data_vault_key, enum_key), so the vault key alone is enough to drain (Dinis, 24 Dec 2026).
-    try { var rc = await read('report.json'); if (rc.title) CFG.title = String(rc.title); if (rc.lead) CFG.lead = String(rc.lead); if (rc.fork) FORK = String(rc.fork); if (rc.events_about) CFG.events_about = String(rc.events_about); } catch (e) { }
+    try { var rc = await read('report.json'); if (rc.title) CFG.title = String(rc.title); if (rc.lead) CFG.lead = String(rc.lead); if (rc.fork) FORK = String(rc.fork); if (rc.events_about) CFG.events_about = String(rc.events_about); CFG.identity = !!rc.identity; } catch (e) { }
     // v0.8.0: inside SG/App the drain goes through the host (sg.append with the linked data/ vault); keeper/obs-keeper.json is
     // only for static hosting, where the page may call SG/Send itself.
     S.bridge = (S.writable && opts.sg && opts.sg.append) ? opts.sg : null;

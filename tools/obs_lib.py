@@ -19,6 +19,8 @@ RE_CC = re.compile(r'^[A-Z]{2}$')
 RE_NAME = re.compile(r'^[a-z][a-z0-9_.-]{0,39}$')
 RE_VALUE = re.compile(r'^[a-z0-9_.-]{1,24}$')
 RE_PATH = re.compile(r'^/[^\s?#<>"\\]{0,199}$')
+RE_EMAIL = re.compile(r'^[^@\s<>"]{1,64}@[^@\s<>"]{1,189}$')   # v1.6.0: shared only by the person's choice
+RE_ACCOUNT = re.compile(r'^[A-Za-z0-9._:@-]{1,64}$')
 ENGAGED = 10   # a read with at least this many seconds visible: a measure that a fast crawl does not inflate
 MIN = 5   # a referrer or link tag seen fewer times than this is folded into "other"
 
@@ -28,8 +30,9 @@ def _share(x):
     return round(round(x * 20) / 20, 2)
 
 
-def clean(ev, sites):
-    """The record as sg-obs.js v1 sends it, or None. Unknown keys are dropped, never kept."""
+def clean(ev, sites, identity=False):
+    """The record as sg-obs.js v1 sends it, or None. Unknown keys are dropped, never kept. email and account (v1.6.0) are
+    kept only when the site's config turns identity on (identity=True); otherwise they are dropped like any unknown key."""
     if not isinstance(ev, dict) or ev.get('v') != 1 or ev.get('type') not in ('view', 'read', 'event'): return None
     if ev.get('site') not in sites: return None
     path, pv, ref, screen = ev.get('path'), ev.get('pv'), ev.get('ref'), ev.get('screen')
@@ -43,7 +46,10 @@ def clean(ev, sites):
     if ev.get('agent') in AGENTS: out['agent'] = ev['agent']
     if isinstance(ev.get('country'), str) and RE_CC.match(ev['country']): out['country'] = ev['country']   # v1.2.0: from the browser's time zone
     if isinstance(ev.get('host'), str) and RE_HOST.match(ev['host']): out['host'] = ev['host']   # v1.5.0: the site address it came from
-    if isinstance(ev.get('vid'), str) and RE_VID.match(ev['vid']): out['vid'] = ev['vid']   # v1.3.0: anonymous visitor id, random, kept in the browser
+    if isinstance(ev.get('vid'), str) and RE_VID.match(ev['vid']): out['vid'] = ev['vid']
+    if identity:
+        if isinstance(ev.get('email'), str) and len(ev['email']) <= 254 and RE_EMAIL.match(ev['email']): out['email'] = ev['email'].lower()
+        if isinstance(ev.get('account'), str) and RE_ACCOUNT.match(ev['account']): out['account'] = ev['account']   # v1.3.0: anonymous visitor id, random, kept in the browser
     if ev['type'] == 'event':
         if not isinstance(ev.get('name'), str) or not RE_NAME.match(ev['name']): return None
         out['name'] = ev['name']
@@ -138,6 +144,10 @@ def aggregate(rows, day, site, earlier_vids=frozenset()):
                  'pages': {a: dict(collections.Counter(r['path'] for r in auto_views if r['agent'] == a).most_common()) for a in sorted({r['agent'] for r in auto_views})},
                  'events': {a: dict(collections.Counter(r['name'] for r in uniq if r.get('agent') == a and r['type'] == 'event').most_common())   # automated visitors' steps, never in people's events
                             for a in sorted({r['agent'] for r in uniq if 'agent' in r and r['type'] == 'event'})}}
+    ident = collections.defaultdict(lambda: {'views': 0, 'reads': 0, 'events': 0})   # v1.6.0: people who chose to share who they are
+    for r in uniq:
+        k = r.get('email') or r.get('account')
+        if k: ident[k][{'view': 'views', 'read': 'reads', 'event': 'events'}[r['type']]] += 1
     hours = collections.Counter(r['_at'][11:13] for r in views if r.get('_at'))
     return {
         'schema': 'sg-obs/day/v1', 'site': site, 'day': day,
@@ -155,6 +165,7 @@ def aggregate(rows, day, site, earlier_vids=frozenset()):
         'hosts': hosts,
         'journeys': journeys,
         'automated': automated,
+        'identified': dict(sorted(ident.items(), key=lambda kv: -kv[1]['views'])),
         'note': f'Counts of anonymous claims: anyone can write to the lanes, so treat them as indicative. Referrers and link tags under {MIN} are folded into "other". Bots are counted apart, by the class they declare, and so is any page-load id seen on more than one page (reused-id: real browsers draw a fresh id on every load). Undeclared crawlers that draw fresh ids still count as views; reads of 10 s or more are the measure they do not inflate.',
     }
 

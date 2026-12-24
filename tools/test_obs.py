@@ -79,6 +79,12 @@ E = lambda pv, name, ms, **k: dict(v=1, type='event', site='example.org', path='
 d2 = L.aggregate(rows + [E('00000021', 'secret.made', 1, via='synthetic-steps'), E('00000022', 'secret.made', 2, agent='webdriver'), E('00000023', 'file.sent', 3)], '2026-12-17', 'example.org')
 check('automated events are counted apart, never in people\'s events', d2['events']['by_name'] == {'file.sent': 1} and d2['automated']['events'] == {'synthetic': {'secret.made': 1}, 'webdriver': {'secret.made': 1}})
 check('the report shows automated events apart', 'Usage events by automated visitors' in L.render([d2], 'example.org', 'now'))
+# v1.6.0: identity, only when the site turns it on
+check('email and account are dropped when identity is off', 'email' not in L.clean(dict(V, email='a@b.co', account='u1'), S) and 'account' not in L.clean(dict(V, email='a@b.co', account='u1'), S))
+check('email and account are kept when identity is on', L.clean(dict(V, email='A@B.co', account='u1'), S, identity=True).get('email') == 'a@b.co')
+check('a bad email is dropped', 'email' not in L.clean(dict(V, email='<x>@y'), S, identity=True))
+di = L.aggregate([dict(J('00000031', '/', None, 1), email='me@x.org')], '2026-12-17', 'example.org')
+check('identified visitors are counted', di['identified'] == {'me@x.org': {'views': 1, 'reads': 0, 'events': 0}})
 # v1.5.0: the site address (host)
 check('a host is kept', L.clean(dict(V, host='test.mykneescore.com'), S).get('host') == 'test.mykneescore.com')
 check('a host with a path is dropped', 'host' not in L.clean(dict(V, host='evil.example/x'), S))

@@ -27,7 +27,29 @@
   ].join('\n');
   var WHO_COLOR = { person: 'var(--g1)', synthetic: '#c47a12', webdriver: '#8a6bd1', headless: '#8a6bd1', googlebot: '#1f9d6b', bingbot: '#1f9d6b', bot: '#7f8c8d', 'reused-id': '#b0413e' };
   var colorOf = function (w) { return WHO_COLOR[w] || '#999'; };
-  var F = {}, ROWS = null, DAYS = [], loading = null;
+  var F = {}, ROWS = null, DAYS = [], loading = null, LIVE = null, SEEN = {};
+  var KEEP = ['type', 'site', 'host', 'path', 'pv', 'ref', 'screen', 'agent', 'via', 'country', 'vid', 'visible_s', 'scroll', 'name', 'value', 'email', 'account'];
+  var receivedAt = function (fid) { var h = String(fid || '').split('_')[0]; return /^\d+$/.test(h) ? new Date(Number(h)).toISOString().slice(0, 16) + 'Z' : ''; };
+  function provisional(list) {   // notes drained but not folded yet: only the known fields, as text; marked as not checked
+    var added = 0;
+    (list || []).forEach(function (x) {
+      if (!x || !x.ev || typeof x.ev !== 'object' || SEEN[x.file_id]) return; SEEN[x.file_id] = 1;
+      var r = { _prov: true, _at: receivedAt(x.file_id) }; KEEP.forEach(function (k) { var v = x.ev[k]; if (v != null && (typeof v === 'string' || typeof v === 'number')) r[k] = typeof v === 'string' ? v.slice(0, 254) : v; });
+      if (typeof r.type !== 'string' || !/^(view|read|event)$/.test(r.type)) return;
+      classify([r], {}); ROWS.push(r); added++;
+      if (r._day && DAYS.indexOf(r._day) < 0) DAYS.push(r._day);
+    });
+    return added;
+  }
+  function classify(rows, pages) {
+    rows.forEach(function (r) {
+      r._day = String(r._at || '').slice(0, 10); r._hour = String(r._at || '').slice(11, 13);
+      r._who = String(r.via || '').indexOf('synthetic') === 0 ? 'synthetic' : r.agent ? String(r.agent) : (r.pv && pages[r.pv] && Object.keys(pages[r.pv]).length > 1) ? 'reused-id' : 'person';
+      r._kind = r.type === 'event' ? 'event ' + (r.name || '') : r.type;
+      r._src = r.ref === '' || r.ref == null ? 'direct' : r.ref === 'self' ? 'internal' : String(r.ref);
+      r._id = r.email || r.account || '';
+    });
+  }
 
   function el(tag, attrs) {
     var e = document.createElement(tag), k, i; attrs = attrs || {};
@@ -50,20 +72,18 @@
       texts.forEach(function (t) { t.split('\n').forEach(function (l) { if (!l) return; try { var r = JSON.parse(l); if (r && typeof r === 'object' && typeof r.type === 'string') rows.push(r); } catch (e) { } }); });
       var pages = {};
       rows.forEach(function (r) { if (r.pv && r.type !== 'event') { (pages[r.pv] = pages[r.pv] || {})[r.path] = 1; } });
-      rows.forEach(function (r) {
-        r._day = String(r._at || '').slice(0, 10); r._hour = String(r._at || '').slice(11, 13);
-        r._who = String(r.via || '').indexOf('synthetic') === 0 ? 'synthetic' : r.agent ? String(r.agent) : (r.pv && pages[r.pv] && Object.keys(pages[r.pv]).length > 1) ? 'reused-id' : 'person';
-        r._kind = r.type === 'event' ? 'event ' + (r.name || '') : r.type;
-        r._src = r.ref === '' || r.ref == null ? 'direct' : r.ref === 'self' ? 'internal' : String(r.ref);
-      });
+      classify(rows, pages);
+      rows.forEach(function (r) { if (r._f) SEEN[r._f] = 1; });
       DAYS = names.map(function (n) { return n.slice(0, 10); });
-      ROWS = rows; return rows;
+      ROWS = rows;
+      if (window.MKSDrain && window.MKSDrain.openInbox) { try { provisional(await window.MKSDrain.openInbox()); } catch (e) { } }
+      return rows;
     })();
     return loading;
   }
 
   var DIMS = [['day', 'Day', '_day'], ['hour', 'Hour (UTC)', '_hour'], ['who', 'Visitor', '_who'], ['kind', 'Kind', '_kind'], ['page', 'Page', 'path'],
-    ['screen', 'Screen', 'screen'], ['country', 'Country', 'country'], ['source', 'Source', '_src']];
+    ['screen', 'Screen', 'screen'], ['country', 'Country', 'country'], ['source', 'Source', '_src'], ['ident', 'Shared identity', '_id']];
   var fieldOf = {}; DIMS.forEach(function (d) { fieldOf[d[0]] = d[2]; });
   function match(r, skip) { for (var k in F) { if (k === skip) continue; var v = r[fieldOf[k]]; if (String(v == null ? '' : v) !== F[k]) return false; } return true; }
   function toggle(k, v, redraw) { if (F[k] === v) delete F[k]; else F[k] = v; redraw(); }
@@ -107,13 +127,33 @@
     var box = el('div'); root.appendChild(box);
     if (!ctx.sg || !ctx.sg.vfs || !ctx.sg.vfs.list) { box.appendChild(el('p', { class: 'small', text: 'Explore reads the linked data vault (data/), so it works inside SG/App.' })); return; }
     box.appendChild(el('p', { class: 'small', text: 'Reading the rows from the linked data vault…' }));
+    if (ctx.writable && ctx.sg.append && !window.MKSDrain && ctx.loadJs) { try { await ctx.loadJs(ctx.ui + 'app/drain.js'); } catch (e) { } }
+    if (ctx.writable && window.MKSDrain && window.MKSDrain.useBridge) window.MKSDrain.useBridge(ctx.sg);
     var rows;
     try { rows = await load(ctx); } catch (e) { box.textContent = 'The rows could not be read: ' + ((e && e.message) || e); return; }
-    var redraw = function () { box.textContent = ''; draw(box, rows, redraw); };
+    var redraw = function () { box.textContent = ''; draw(box, ROWS, redraw, ctx); };
     redraw();
   }
 
-  function draw(box, rows, redraw) {
+  function liveBar(redraw, ctx) {
+    var bar = el('div', { class: 'ex-chips' });
+    if (!(ctx.writable && window.MKSDrain && window.MKSDrain.drainNow)) { bar.appendChild(el('span', { class: 'small', text: 'Live view: open this vault with its vault key to drain from here.' })); return bar; }
+    var st = el('span', { class: 'small', role: 'status' });
+    var tick = async function () {
+      st.textContent = 'Draining…';
+      try { var r = await window.MKSDrain.drainNow(); var n = provisional(r.seen); st.textContent = 'Last drain ' + new Date().toISOString().slice(11, 19) + ' UTC: ' + (r.records || 0) + ' new note(s)' + (n ? ', shown now' : '') + '.'; if (n) redraw(); }
+      catch (e) { st.textContent = 'Drain stopped: ' + ((e && e.message) || e); }
+    };
+    var btn = el('button', { class: 'ex-chip', type: 'button', text: LIVE ? '■ Stop live' : '▶ Live: drain every 30 s', onclick: function () {
+      if (LIVE) { clearInterval(LIVE); LIVE = null; redraw(); return; }
+      LIVE = setInterval(tick, 30000); tick(); redraw();
+    } });
+    bar.appendChild(btn); bar.appendChild(el('button', { class: 'ex-chip', type: 'button', text: 'Drain once', onclick: tick })); bar.appendChild(st);
+    bar.appendChild(el('span', { class: 'small', text: ' Notes drained here show at once (marked "not folded yet") and are checked and counted by the next scheduled drain.' }));
+    return bar;
+  }
+  function draw(box, rows, redraw, ctx) {
+    box.appendChild(liveBar(redraw, ctx || {}));
     var sel = rows.filter(function (r) { return match(r); });
     var chips = el('div', { class: 'ex-chips' }, el('span', { class: 'small', text: Object.keys(F).length ? 'Filters (click to remove):' : 'No filter: click any bar, column or row to filter by it.' }));
     DIMS.forEach(function (d) { if (F[d[0]] != null) chips.appendChild(el('button', { class: 'ex-chip', type: 'button', onclick: function () { delete F[d[0]]; redraw(); }, text: d[1] + ': ' + (F[d[0]] || '(none)') + '  ✕' })); });
@@ -133,14 +173,14 @@
     g1.appendChild(columns('Rows per hour of the day, UTC', 'hour', rows.filter(function (r) { return match(r, 'hour'); }), '_hour', hours, redraw));
     box.appendChild(g1);
     var g2 = el('div', { class: 'ex-grid' }); g2.style.marginTop = '12px';
-    [['who', 'Visitor (person or automated, by class)', '_who'], ['kind', 'Kind of note (view, read, step)', '_kind'], ['page', 'Page', 'path'], ['source', 'Source', '_src'], ['screen', 'Screen', 'screen'], ['country', 'Country (from the time zone)', 'country']]
+    [['who', 'Visitor (person or automated, by class)', '_who'], ['kind', 'Kind of note (view, read, step)', '_kind'], ['page', 'Page', 'path'], ['source', 'Source', '_src'], ['screen', 'Screen', 'screen'], ['country', 'Country (from the time zone)', 'country']].concat(rows.some(function (r) { return r._id; }) ? [['ident', 'Shared identity (by the person\'s choice)', '_id']] : [])
       .forEach(function (d) { g2.appendChild(barList(d[1], d[0], rows.filter(function (r) { return match(r, d[0]); }), d[2], redraw, d[0] === 'page' ? 15 : 12)); });
     box.appendChild(g2);
     var t = el('table', { class: 'ex-t' }), hd = el('tr');
-    ['Time (UTC)', 'Visitor', 'Kind', 'Page', 'Source', 'Screen', 'Country', 'Seconds visible', 'Scrolled'].forEach(function (x) { hd.appendChild(el('th', { text: x })); }); t.appendChild(hd);
+    ['Time (UTC)', 'Visitor', 'Shared identity', 'Kind', 'Page', 'Source', 'Screen', 'Country', 'Seconds visible', 'Scrolled', ''].forEach(function (x) { hd.appendChild(el('th', { text: x })); }); t.appendChild(hd);
     sel.slice().sort(function (a, b) { return String(b._at).localeCompare(String(a._at)); }).slice(0, SHOW_ROWS).forEach(function (r) {
       var tr = el('tr', { class: 'c', title: 'Filter by this page', onclick: function () { toggle('page', r.path, redraw); } });
-      [String(r._at || '').replace('T', ' ').replace('Z', ''), r._who, r._kind, r.path, r._src, r.screen, r.country || '', r.visible_s != null ? r.visible_s : '', r.scroll != null ? Math.round(100 * r.scroll) + '%' : '']
+      [String(r._at || '').replace('T', ' ').replace('Z', ''), r._who, r._id, r._kind, r.path, r._src, r.screen, r.country || '', r.visible_s != null ? r.visible_s : '', r.scroll != null ? Math.round(100 * r.scroll) + '%' : '', r._prov ? 'not folded yet' : '']
         .forEach(function (v) { tr.appendChild(el('td', { text: String(v) })); });
       t.appendChild(tr);
     });
@@ -148,5 +188,5 @@
     box.appendChild(el('p', { class: 'small', text: 'Read in this browser from the data vault\'s cleaned rows (events/<day>.jsonl, the newest ' + MAX_DAYS + ' days): no IP address, cookie, user-agent string or name is in them. Times are to the minute the lane received the note. Visitor classes: person; a class the browser declared (webdriver, headless, googlebot, bot ...); synthetic (our walkers, ?via=synthetic-...); reused-id (one page-load id on more than one page).' }));
   }
 
-  window.OBSExplore = { render: render, reset: function () { F = {}; } };
+  window.OBSExplore = { render: render, reset: function () { F = {}; if (LIVE) { clearInterval(LIVE); LIVE = null; } } };
 })();
