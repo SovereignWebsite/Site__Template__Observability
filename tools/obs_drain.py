@@ -54,6 +54,7 @@ def main():
     ap.add_argument('--work', default=os.path.expanduser('~/.sg-send/obs/work'))
     ap.add_argument('--retain', type=int, default=400, help='days of raw rows to keep in the data vault')
     ap.add_argument('--dry', action='store_true', help='list and count only; change nothing')
+    ap.add_argument('--forget', action='append', default=[], metavar='EMAIL_OR_ACCOUNT', help='v1.6: remove every row of a person who shared this email or account id (and rows with the same visitor id), then rebuild every day (repeatable)')
     ap.add_argument('--all-days', action='store_true', help='rebuild every day\'s report, not only the days this run touched (after a report change)')
     o = ap.parse_args()
     pub = json.load(open(os.path.join(o.site_dir, 'site.json')))
@@ -137,11 +138,29 @@ def main():
             for r in rows:
                 if obs_lib.day_of(r['_at']) == day and r['_f'] not in have: fh.write(json.dumps(r, ensure_ascii=False) + '\n')
         touched.add(day)
+    forgotten = 0
+    if o.forget:                                        # v1.6: a person asked for their past to be removed
+        who = {str(x).strip().lower() for x in o.forget} | {str(x).strip() for x in o.forget}
+        vids, files = set(), [os.path.join(ev_dir, fn) for fn in os.listdir(ev_dir) if fn.endswith('.jsonl')]
+        for fp in files:
+            for line in open(fp):
+                try: r = json.loads(line)
+                except Exception: continue
+                if (r.get('email') in who or r.get('account') in who) and r.get('vid'): vids.add(r['vid'])
+        for fp in files:
+            keep = []
+            for line in open(fp):
+                try: r = json.loads(line)
+                except Exception: continue
+                if r.get('email') in who or r.get('account') in who or (r.get('vid') and r['vid'] in vids): forgotten += 1
+                else: keep.append(line if line.endswith('\n') else line + '\n')
+            open(fp, 'w').writelines(keep)
+        o.all_days = True
     cutoff = (t0 - datetime.timedelta(days=o.retain)).strftime('%Y-%m-%d')
     for fn in os.listdir(ev_dir):
         if fn.endswith('.jsonl') and fn[:10] < cutoff: os.remove(os.path.join(ev_dir, fn))
     for fp in inbox_files: os.remove(fp)               # folded in: removed in the same commit as the rows
-    commit_push(data, f'drain {stamp}: {len(rows)} row(s), {bad} undecryptable, {rejected} rejected' + (f', {from_inbox} from inbox/' if inbox_files else ''), token)
+    commit_push(data, f'drain {stamp}: {len(rows)} row(s), {bad} undecryptable, {rejected} rejected' + (f', {from_inbox} from inbox/' if inbox_files else '') + (f', {forgotten} forgotten on request' if o.forget else ''), token)
     for inbox, ids in done.items():                     # only after the push
         for i in range(0, len(ids), 25): post(host, vid, 'mark-processed', {'inbox': inbox, 'file_ids': ids[i:i + 25]}, c['enum_key'])
 
