@@ -189,7 +189,7 @@ def main():
         p = os.path.join(ev_dir, f'{day}.jsonl')
         day_rows = [json.loads(l) for l in open(p)] if os.path.exists(p) else []
         if not day_rows and not os.path.exists(os.path.join(days_dir, f'{day}.json')) and day != today: continue
-        with open(os.path.join(days_dir, f'{day}.json'), 'w') as fh: fh.write(obs_lib.dumps(obs_lib.aggregate(day_rows, day, site, vids_before(day))))
+        with open(os.path.join(days_dir, f'{day}.json'), 'w') as fh: fh.write(obs_lib.dumps(obs_lib.aggregate(day_rows, day, site, vids_before(day), int(pub.get('country_min') or 0))))
     days = [json.load(open(os.path.join(days_dir, f))) for f in sorted(os.listdir(days_dir)) if f.endswith('.json')]
     with open(os.path.join(rep, 'index.html'), 'w') as fh: fh.write(obs_lib.render(days, site, stamp))
     with open(os.path.join(rep, 'latest.json'), 'w') as fh:

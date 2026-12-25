@@ -27,5 +27,6 @@
  "country": true,
  "visitor": true,
  "visitor_days": 30,
- "identity": "opt-in"
+ "identity": "opt-in",
+ "country_min": 5
 }

@@ -93,6 +93,10 @@ import obs_people as P
 rs = [dict(V, _f='1_a', _at='2026-12-24T10:00Z', email='a@b.co', person_name='Al', vid='aaaaaaaaaaaaaaaa'), dict(V, _f='2_b', _at='2026-12-24T10:01Z')]
 pr = P.split(rs)
 check('identity leaves the rows for the people vault', 'email' not in rs[0] and 'person_name' not in rs[0] and pr == [{'_f': '1_a', '_at': '2026-12-24T10:00Z', 'vid': 'aaaaaaaaaaaaaaaa', 'email': 'a@b.co', 'person_name': 'Al'}])
+# country_min: countries with few views folded into "other" (send.sgit.ai, security read round 56)
+cr = [dict(J('000000%02d' % i, '/', None, i), country=('PT' if i < 6 else 'IS')) for i in range(7)]
+check('countries under country_min are folded', L.aggregate(cr, '2026-12-17', 'example.org', country_min=5)['countries'] == {'PT': 6, 'other': 1})
+check('countries are not folded by default', L.aggregate(cr, '2026-12-17', 'example.org')['countries'] == {'PT': 6, 'IS': 1})
 # v1.5.0: the site address (host)
 check('a host is kept', L.clean(dict(V, host='test.mykneescore.com'), S).get('host') == 'test.mykneescore.com')
 check('a host with a path is dropped', 'host' not in L.clean(dict(V, host='evil.example/x'), S))

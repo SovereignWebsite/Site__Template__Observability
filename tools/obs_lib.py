@@ -95,7 +95,7 @@ def _median(xs):
     return round(statistics.median(xs), 2) if xs else None
 
 
-def aggregate(rows, day, site, earlier_vids=frozenset()):
+def aggregate(rows, day, site, earlier_vids=frozenset(), country_min=0):
     """One day's report from that day's clean rows (each with '_at'). Counts only; no row, no page-load id, no visitor id.
     earlier_vids: visitor ids seen on earlier days, to count returning visitors."""
     seen, uniq = set(), []
@@ -159,7 +159,7 @@ def aggregate(rows, day, site, earlier_vids=frozenset()):
                     'other_sites': _fold(refs)},
         'via': _fold(collections.Counter(r['via'] for r in views if 'via' in r)),
         'visitors': visitors,
-        'countries': dict(collections.Counter(r.get('country', 'unknown') for r in views).most_common()),   # not folded (Dinis, 15 Dec 2026)
+        'countries': _fold(collections.Counter(r.get('country', 'unknown') for r in views), country_min) if country_min else dict(collections.Counter(r.get('country', 'unknown') for r in views).most_common()),   # not folded by default (Dinis, 15 Dec 2026); a site may set country_min (send.sgit.ai: 5, security read round 56)
         'screens': dict(collections.Counter(r['screen'] for r in views).most_common()),
         'hours_utc': {h: hours[h] for h in sorted(hours)},
         'pages': page_rows,
