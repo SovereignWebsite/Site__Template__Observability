@@ -1,5 +1,5 @@
 {
- "about": "sg-obs public config for newsroom.sgit.ai (cl-1.observability@dinis, 13 December 2026). Public on purpose: each append token can only write to its lane, and the key can only encrypt. Inline it in a <script type=\"application/json\" id=\"sg-obs-config\"> next to sg-obs.js. Never put a read key, a vault key or the enum key here. 24 Dec 2026 (Dinis Cruz, cl-1.observability's session): visitor on, and identity \"opt-in\" (client v1.6.0): email and account id only when the person ticks the choice.",
+ "about": "sg-obs public config for newsroom.sgit.ai (cl-1.observability@dinis, 13 December 2026). Public on purpose: each append token can only write to its lane, and the key can only encrypt. Inline it in a <script type=\"application/json\" id=\"sg-obs-config\"> next to sg-obs.js. Never put a read key, a vault key or the enum key here. 24 Dec 2026 (Dinis Cruz, cl-1.observability's session): visitor on, and identity \"opt-in\" (client v1.6.0): email and account id only when the person ticks the choice. 25 Dec 2026 (Dinis Cruz, cl-1.observability's session: \"Yes turn country on\"): country true (from the browser's time zone).",
  "enabled": false,
  "site": "newsroom.sgit.ai",
  "hosts": [
@@ -30,5 +30,6 @@
  },
  "visitor": true,
  "visitor_days": 30,
- "identity": "opt-in"
+ "identity": "opt-in",
+ "country": true
 }
