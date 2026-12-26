@@ -14,7 +14,7 @@
 5. drop raw rows older than --retain days from the data vault (the daily reports stay).
 Prints counts only: never a key, a token or a row.
 """
-import argparse, base64, datetime, json, os, subprocess, sys, urllib.error, urllib.request
+import argparse, collections, base64, datetime, json, os, subprocess, sys, urllib.error, urllib.request
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -90,16 +90,18 @@ def main():
     key = pki.import_private_key_pem(open(os.path.join(data, 'identity', 'private', 'private_key.pem')).read())
     sites, hosts = {site}, set(pub.get('hosts') or [])
     rows, done, bad, rejected = [], {}, 0, 0
+    lim = obs_lib.limits(pub)
+    drops = collections.defaultdict(collections.Counter)   # limits: {day: {reason: n}}, nothing dropped silently
 
     def take(f):                                        # open, check and keep one lane record (from the lanes or inbox/)
         nonlocal bad, rejected
         try:
             ev = json.loads(pki.hybrid_decrypt(key, base64.b64decode(f['content']).decode())['plaintext'])
         except Exception:
-            bad += 1; return
+            bad += 1; drops[(obs_lib.received(f['file_id']) or stamp)[:10]]['undecryptable'] += 1; return
         row = obs_lib.clean(ev, sites, identity=pub.get('identity') in ('opt-in', 'default-on'))
         at = obs_lib.received(f['file_id'])
-        if row is None or at is None: rejected += 1; return
+        if row is None or at is None: rejected += 1; drops[(at or stamp)[:10]]['rejected'] += 1; return
         if 'host' in row and row['host'] not in hosts: row['host'] = '(other)'   # OV15-R2: lanes are public; keep only this site's configured hosts
         row['_at'], row['_f'] = at, f['file_id']
         rows.append(row)
@@ -119,11 +121,24 @@ def main():
                 if isinstance(f, dict) and isinstance(f.get('file_id'), str) and isinstance(f.get('content'), str):
                     take(f); from_inbox += 1
             inbox_files.append(os.path.join(inbox_dir, fn))
+    capped = False
     for inbox, ids in by_lane.items():
         for i in range(0, len(ids), 25):
+            if len(rows) >= lim['max_rows_per_run']: capped = True; break   # limits: the rest stay pending for the next run
             for f in post(host, vid, 'fetch', {'inbox': inbox, 'file_ids': ids[i:i + 25]}, c['enum_key']).get('files', []):
                 done.setdefault(inbox, []).append(f['file_id'])
                 take(f)
+    rows, flood = obs_lib.apply_limits(rows, lim)
+    for day, cnt in flood.items(): drops[day].update(cnt)
+    dr_dir = os.path.join(data, 'drops'); os.makedirs(dr_dir, exist_ok=True)
+    for day, cnt in drops.items():
+        p_ = os.path.join(dr_dir, f'{day}.json'); have = collections.Counter(json.load(open(p_)) if os.path.exists(p_) else {})
+        have.update(cnt); open(p_, 'w').write(json.dumps(dict(have), sort_keys=True) + '\n')
+    runs_p = os.path.join(dr_dir, 'runs.jsonl')
+    recent = [json.loads(l).get('pending') for l in open(runs_p)][-42:] if os.path.exists(runs_p) else []
+    with open(runs_p, 'a') as fh: fh.write(json.dumps({'at': stamp, 'pending': len(entries), 'lanes': lanes, 'capped': capped}) + '\n')
+    for who, text in obs_lib.alerts(lanes, recent, lim):
+        print(f'obs_drain: ALERT {who}: {site}: {text}')
 
     # v1.7.0: shared names, emails and account ids never stay in the data vault (whose history cannot be rebuilt): they move
     # to the small people vault (tools/obs_people.py), keyed by the row's file id, which a removal can rebuild fresh.
@@ -189,7 +204,7 @@ def main():
         p = os.path.join(ev_dir, f'{day}.jsonl')
         day_rows = [json.loads(l) for l in open(p)] if os.path.exists(p) else []
         if not day_rows and not os.path.exists(os.path.join(days_dir, f'{day}.json')) and day != today: continue
-        with open(os.path.join(days_dir, f'{day}.json'), 'w') as fh: fh.write(obs_lib.dumps(obs_lib.aggregate(day_rows, day, site, vids_before(day), int(pub.get('country_min') or 0))))
+        with open(os.path.join(days_dir, f'{day}.json'), 'w') as fh: fh.write(obs_lib.dumps(obs_lib.aggregate(day_rows, day, site, vids_before(day), int(pub.get('country_min') or 0), json.load(open(os.path.join(dr_dir, f'{day}.json'))) if os.path.exists(os.path.join(dr_dir, f'{day}.json')) else None)))
     days = [json.load(open(os.path.join(days_dir, f))) for f in sorted(os.listdir(days_dir)) if f.endswith('.json')]
     with open(os.path.join(rep, 'index.html'), 'w') as fh: fh.write(obs_lib.render(days, site, stamp))
     with open(os.path.join(rep, 'latest.json'), 'w') as fh:
@@ -200,4 +215,8 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except BaseException as e:                         # limits: a failed drain is told to cl-1.maestro as well
+        if not (isinstance(e, SystemExit) and e.code in (0, None)): print(f'obs_drain: ALERT maestro: the drain failed ({type(e).__name__})')
+        raise

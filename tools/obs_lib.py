@@ -95,7 +95,7 @@ def _median(xs):
     return round(statistics.median(xs), 2) if xs else None
 
 
-def aggregate(rows, day, site, earlier_vids=frozenset(), country_min=0):
+def aggregate(rows, day, site, earlier_vids=frozenset(), country_min=0, dropped=None):
     """One day's report from that day's clean rows (each with '_at'). Counts only; no row, no page-load id, no visitor id.
     earlier_vids: visitor ids seen on earlier days, to count returning visitors."""
     seen, uniq = set(), []
@@ -107,6 +107,7 @@ def aggregate(rows, day, site, earlier_vids=frozenset(), country_min=0):
     for r in uniq: paths[r['pv']].add(r['path'])
     reused = {pv for pv, ps in paths.items() if len(ps) > 1}   # a page-load id is fresh on every load: one on many pages is automation
     for r in uniq:
+        if r.get('burst') and 'agent' not in r: r['agent'] = 'burst'   # limits: a flood window, kept apart from people
         if str(r.get('via', '')).startswith('synthetic'): r['agent'] = 'synthetic'   # v1.5: our own walkers tag every page ?via=synthetic...
         elif r['pv'] in reused and 'agent' not in r: r['agent'] = 'reused-id'
     people = [r for r in uniq if 'agent' not in r]
@@ -168,6 +169,7 @@ def aggregate(rows, day, site, earlier_vids=frozenset(), country_min=0):
         'journeys': journeys,
         'automated': automated,
         'identified': dict(sorted(ident.items(), key=lambda kv: -kv[1]['views'])),
+        'dropped': dict(dropped or {}),   # limits: notes not kept, by reason (undecryptable, rejected, flood)
         'note': f'Counts of anonymous claims: anyone can write to the lanes, so treat them as indicative. Referrers and link tags under {MIN} are folded into "other". Bots are counted apart, by the class they declare, and so is any page-load id seen on more than one page (reused-id: real browsers draw a fresh id on every load). Undeclared crawlers that draw fresh ids still count as views; reads of 10 s or more are the measure they do not inflate.',
     }
 
@@ -261,6 +263,8 @@ def render(days, site, stamp):
         out.append('<h2>Where readers came from</h2>' + _table(['Source', 'Views'], [('direct or unknown', s['direct']), ('another page of this site', s['internal'])] + list(s['other_sites'].items())))
         ev = last.get('events') or {}
         if ev.get('by_name'): out.append('<h2>Usage events</h2>' + _table(['Event', 'Count'], list(ev['by_name'].items())) + (_table(['Event = value', 'Count'], list(ev['by_value'].items())) if ev.get('by_value') else ''))
+        drp = last.get('dropped') or {}
+        if drp: out.append('<h2>Notes not kept (limits)</h2>' + _table(['Reason', 'Notes'], sorted(drp.items())) + '<p>Undecryptable or rejected notes, and page loads with more notes than a browser can send (flood), are counted here, never kept. Burst windows are kept and counted apart from people.</p>')
         aev = (last.get('automated') or {}).get('events') or {}
         if aev: out.append('<h2>Usage events by automated visitors (apart from people)</h2>' + _table(['Visitor class', 'Event', 'Count'], [(a, n, c) for a, names in aev.items() for n, c in names.items()]))
         if last['via']: out.append('<h2>Link tags</h2>' + _table(['Tag', 'Views'], list(last['via'].items())))
@@ -280,3 +284,48 @@ def day_of(at):
 
 def dumps(obj):
     return json.dumps(obj, indent=1, ensure_ascii=False, sort_keys=False) + '\n'
+
+
+# Limits in the drain (S5, cl-1.maestro 26 Dec 2026): the lanes' tokens are public, so anybody can write notes. Nothing is
+# thrown away silently: what is dropped is counted by reason and day; burst rows are kept, marked, and counted apart.
+LIMITS = {'flood_per_pageload': 30,      # a page load sends at most 4 views or reads and 20 steps (client cap): more is junk
+          'burst_per_10min': 300,        # notes per 10 minutes, all lanes, before a window is marked burst (kept, apart)
+          'max_rows_per_run': 20000,     # the rest stay pending for the next run
+          'alert_lane_pending': 500,     # tell the site's conductor
+          'alert_growth_factor': 5,      # pending more than this times the median of recent runs: tell the conductor
+          'alert_maestro_lane_pending': 800}   # tell cl-1.maestro too
+
+
+def limits(pub):
+    out = dict(LIMITS)
+    for k, v in (pub.get('limits') or {}).items():
+        if k in out and isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0: out[k] = v
+    return out
+
+
+def apply_limits(rows, lim):
+    """Drop page loads with impossible volume (counted 'flood' by day); mark rows in a 10-minute window over the burst
+    ceiling as burst (kept, apart from people). Returns (kept rows, {day: {reason: n}})."""
+    by_pv = collections.Counter(r['pv'] for r in rows)
+    dropped = collections.defaultdict(collections.Counter)
+    kept = []
+    for r in rows:
+        if by_pv[r['pv']] > lim['flood_per_pageload']: dropped[r['_at'][:10]]['flood'] += 1
+        else: kept.append(r)
+    win = collections.Counter(r['_at'][:15] for r in kept)        # 'YYYY-MM-DDTHH:M' = a 10-minute window
+    for r in kept:
+        if win[r['_at'][:15]] > lim['burst_per_10min']: r['burst'] = True
+    return kept, {d: dict(c) for d, c in dropped.items()}
+
+
+def alerts(lanes_pending, recent_totals, lim, failed=False):
+    """[(who, text)]: who is 'conductor' or 'maestro' (maestro also implies conductor)."""
+    out, total = [], sum(lanes_pending.values())
+    for lane, n in sorted(lanes_pending.items()):
+        if n >= lim['alert_maestro_lane_pending']: out.append(('maestro', f'lane {lane} has {n} pending (the host refuses new notes at 1000)'))
+        elif n >= lim['alert_lane_pending']: out.append(('conductor', f'lane {lane} has {n} pending'))
+    past = sorted(x for x in recent_totals if x is not None)
+    if past and total > max(50, lim['alert_growth_factor'] * past[len(past) // 2]):
+        out.append(('conductor', f'{total} notes pending, over {lim["alert_growth_factor"]} times the usual {past[len(past) // 2]}'))
+    if failed: out.append(('maestro', 'the drain failed'))
+    return out
