@@ -78,10 +78,13 @@ def clean(ev, sites, identity=False):
 
 
 def received(file_id):
-    """The lane's receive time (ms since 1970, the file id's prefix) as an ISO minute, or None."""
+    """The lane's receive time (ms since 1970, the file id's prefix) as an ISO minute, or None (also for a number outside
+    2020 to 2100 or a non-ASCII digit, so a hostile id cannot crash the drain)."""
     head = str(file_id).split('_', 1)[0]
-    if not head.isdigit(): return None
-    return datetime.datetime.fromtimestamp(int(head) / 1000, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%MZ')
+    if not (head.isascii() and head.isdigit()) or len(head) > 15: return None
+    ms = int(head)
+    if not 1577836800000 <= ms < 4102444800000: return None
+    return datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%MZ')
 
 
 def _fold(counter, n=MIN):
@@ -264,7 +267,7 @@ def render(days, site, stamp):
         ev = last.get('events') or {}
         if ev.get('by_name'): out.append('<h2>Usage events</h2>' + _table(['Event', 'Count'], list(ev['by_name'].items())) + (_table(['Event = value', 'Count'], list(ev['by_value'].items())) if ev.get('by_value') else ''))
         drp = last.get('dropped') or {}
-        if drp: out.append('<h2>Notes not kept (limits)</h2>' + _table(['Reason', 'Notes'], sorted(drp.items())) + '<p>Undecryptable or rejected notes, and page loads with more notes than a browser can send (flood), are counted here, never kept. Burst windows are kept and counted apart from people.</p>')
+        if drp: out.append('<h2>Notes not kept (limits)</h2>' + _table(['Reason', 'Notes'], sorted(drp.items())) + '<p>Undecryptable or rejected notes, and page loads with more notes than a browser can send (flood), are counted here, never kept. Burst windows are kept and counted apart from people; a burst window may hold real visits.</p>')
         aev = (last.get('automated') or {}).get('events') or {}
         if aev: out.append('<h2>Usage events by automated visitors (apart from people)</h2>' + _table(['Visitor class', 'Event', 'Count'], [(a, n, c) for a, names in aev.items() for n, c in names.items()]))
         if last['via']: out.append('<h2>Link tags</h2>' + _table(['Tag', 'Views'], list(last['via'].items())))
