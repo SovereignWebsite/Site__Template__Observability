@@ -36,6 +36,13 @@ def save_token(d, token):
         CLI__Token_Store().save_token(token, d)
 
 
+def push(d, token):
+    """Push with the token written only for the push, and removed even if the push fails."""
+    save_token(d, token)
+    try: sgit(d, 'push')
+    finally: drop_token(d)
+
+
 def drop_token(d):
     """Remove the saved token after a push (it is needed only to write)."""
     for p in (os.path.join(d, '.sg_vault', 'local', 'token'), os.path.join(d, '.sg_vault', 'token')):
@@ -54,7 +61,7 @@ def creds_path(site): return os.path.expanduser(f'~/.sg-send/obs/{site}/creds.js
 def new_vault(folder, host, token):
     """Make a vault of folder's files (no history) and push it; return its vault key."""
     out = sgit(folder, 'init', '--existing', '--base-url', host) if host else sgit(folder, 'init', '--existing')
-    sgit(folder, 'commit', 'who is who (sg-obs people vault)'); save_token(folder, token); sgit(folder, 'push'); drop_token(folder)
+    sgit(folder, 'commit', 'who is who (sg-obs people vault)'); push(folder, token)
     return open(os.path.join(folder, '.sg_vault', 'local', 'vault_key')).read().strip()
 
 
@@ -166,10 +173,10 @@ def forget(work, site, who_list):
             if r.get('_f') in fids or (r.get('vid') and r['vid'] in vids): gone += 1
             else: keep.append(line)
         open(os.path.join(ev, fn), 'w').writelines(keep)
-    if 'nothing to commit' not in sgit(data, 'commit', f'forget on request: {gone} row(s)').lower(): save_token(data, token); sgit(data, 'push'); drop_token(data)
+    if 'nothing to commit' not in sgit(data, 'commit', f'forget on request: {gone} row(s)').lower(): push(data, token)
     # 3. the report vault's link to the new people vault
     rep = os.path.join(work, site, 'reports'); sgit(rep, 'pull'); link_into_report(rep, new_key)
-    if 'nothing to commit' not in sgit(rep, 'commit', 'people vault rebuilt on a removal request').lower(): save_token(rep, token); sgit(rep, 'push'); drop_token(rep)
+    if 'nothing to commit' not in sgit(rep, 'commit', 'people vault rebuilt on a removal request').lower(): push(rep, token)
     # 4. the lanes' processed notes
     purged = purge_processed(c, host, token)
     print(f'obs_people {site}: forgot {removed} people record(s) and {gone} data row(s); people vault rebuilt without history, old one deleted; lanes purge answered {purged}')
