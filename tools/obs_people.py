@@ -17,11 +17,23 @@ import argparse, base64, datetime, hashlib, json, os, re, shutil, subprocess, sy
 IDF = ('email', 'account', 'person_name')
 
 
-def sgit(cwd, *a, token=None):
-    args = ['sgit', *a] + (['--token', token] if token and a[0] in ('clone', 'push') else [])
-    r = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+def sgit(cwd, *a, token=None, stdin=None):
+    """As obs_drain.sgit: no key or token on the command line."""
+    r = subprocess.run(['sgit', *a], cwd=cwd, capture_output=True, text=True, input=stdin)
     if r.returncode: raise SystemExit(f'obs_people: sgit {a[0]} failed (exit {r.returncode})')   # never echo: it can hold a key
     return r.stdout + r.stderr
+
+
+def save_token(d, token):
+    if token:
+        from sgit_ai.cli.CLI__Token_Store import CLI__Token_Store
+        CLI__Token_Store().save_token(token, d)
+
+
+def derive(vault_key):
+    """vault_id, read_key, write_key, ref_file_id (hex strings), in this process: never via a command line."""
+    from sgit_ai.crypto.Vault__Crypto import Vault__Crypto
+    return Vault__Crypto().derive_keys_from_vault_key(vault_key)
 
 
 def creds_path(site): return os.path.expanduser(f'~/.sg-send/obs/{site}/creds.json')
@@ -30,7 +42,7 @@ def creds_path(site): return os.path.expanduser(f'~/.sg-send/obs/{site}/creds.js
 def new_vault(folder, host, token):
     """Make a vault of folder's files (no history) and push it; return its vault key."""
     out = sgit(folder, 'init', '--existing', '--base-url', host) if host else sgit(folder, 'init', '--existing')
-    sgit(folder, 'commit', 'who is who (sg-obs people vault)'); sgit(folder, 'push', token=token)
+    save_token(folder, token); sgit(folder, 'commit', 'who is who (sg-obs people vault)'); sgit(folder, 'push')
     return open(os.path.join(folder, '.sg_vault', 'local', 'vault_key')).read().strip()
 
 
@@ -44,10 +56,10 @@ def ensure(work, site, c, host, token):
     """The people vault's clone, made on first use. Returns its folder (and saves the key in creds)."""
     d = os.path.join(work, site, 'people')
     if os.path.isdir(os.path.join(d, '.sg_vault')):
-        sgit(d, 'pull'); return d
+        save_token(d, token); sgit(d, 'pull'); return d
     if c.get('people_vault_key'):
         os.makedirs(os.path.dirname(d), exist_ok=True)
-        sgit(os.path.dirname(d), 'clone', c['people_vault_key'], d, '--base-url', host, token=token); return d
+        sgit(os.path.dirname(d), 'clone', '-', d, '--base-url', host, stdin=c['people_vault_key'] + '\n'); save_token(d, token); return d
     os.makedirs(os.path.join(d, 'people'), exist_ok=True)
     open(os.path.join(d, 'README.md'), 'w').write(readme(site))
     open(os.path.join(d, 'people', '.keep'), 'w').write('')
@@ -84,8 +96,7 @@ def append(d, recs):
 
 def link_into_report(rep, people_key):
     """people.link.json and the read key in .vault/owner/ro-links.json, so Explore can join who is who."""
-    out = subprocess.run(['sgit', 'vault', 'derive-keys', people_key], capture_output=True, text=True).stdout
-    k = dict(re.findall(r'^(\w+):\s+(\S+)$', out, re.M))
+    k = derive(people_key)
     ro_p = os.path.join(rep, '.vault', 'owner', 'ro-links.json')
     ro = json.load(open(ro_p)) if os.path.exists(ro_p) else {}
     ro['lk-people'] = {'type': 'vault', 'label': 'who is who (read-only)', 'pin': {'mode': 'latest'}, 'vault_id': k['vault_id'],
@@ -98,8 +109,7 @@ def link_into_report(rep, people_key):
 
 def purge_processed(c, host, token):
     """Ask the host to delete each lane's processed notes (they still hold the sealed originals). Returns the answers."""
-    out = subprocess.run(['sgit', 'vault', 'derive-keys', c['data_vault_key']], capture_output=True, text=True).stdout
-    k = dict(re.findall(r'^(\w+):\s+(\S+)$', out, re.M)); codes = []
+    k = derive(c['data_vault_key']); codes = []
     for lane in c['tokens']:                                   # a lane's inbox is its token
         req = urllib.request.Request(f"{host}/api/vault/append/purge/{k['vault_id']}", data=json.dumps({'folder': 'processed', 'inbox': lane}).encode(), method='POST',
                                      headers={'Content-Type': 'application/json', 'x-sgraph-vault-write-key': k['write_key'], 'x-sgraph-access-token': token or 'proxy'})
@@ -129,7 +139,7 @@ def forget(work, site, who_list):
     open(os.path.join(fresh, 'README.md'), 'w').write(readme(site)); open(os.path.join(fresh, 'people', '.keep'), 'w').write('')
     for fn, lines in kept.items(): open(os.path.join(fresh, 'people', fn), 'w').writelines(lines)
     new_key = new_vault(fresh, host, token)
-    sgit(d, 'vault', 'delete-on-remote', '--yes', '--token', token or 'proxy', '.')
+    save_token(d, token); sgit(d, 'vault', 'delete-on-remote', '--yes', '.')
     shutil.rmtree(d); shutil.move(fresh, d)
     c['people_vault_key'] = new_key; save_creds(site, c)
     # 2. the data vault: the rows of those notes and of the same visitor id (pseudonymous, now unlinked) removed
@@ -144,10 +154,10 @@ def forget(work, site, who_list):
             if r.get('_f') in fids or (r.get('vid') and r['vid'] in vids): gone += 1
             else: keep.append(line)
         open(os.path.join(ev, fn), 'w').writelines(keep)
-    if 'nothing to commit' not in sgit(data, 'commit', f'forget on request: {gone} row(s)').lower(): sgit(data, 'push', token=token)
+    if 'nothing to commit' not in sgit(data, 'commit', f'forget on request: {gone} row(s)').lower(): save_token(data, token); sgit(data, 'push')
     # 3. the report vault's link to the new people vault
     rep = os.path.join(work, site, 'reports'); sgit(rep, 'pull'); link_into_report(rep, new_key)
-    if 'nothing to commit' not in sgit(rep, 'commit', 'people vault rebuilt on a removal request').lower(): sgit(rep, 'push', token=token)
+    if 'nothing to commit' not in sgit(rep, 'commit', 'people vault rebuilt on a removal request').lower(): save_token(rep, token); sgit(rep, 'push')
     # 4. the lanes' processed notes
     purged = purge_processed(c, host, token)
     print(f'obs_people {site}: forgot {removed} people record(s) and {gone} data row(s); people vault rebuilt without history, old one deleted; lanes purge answered {purged}')
