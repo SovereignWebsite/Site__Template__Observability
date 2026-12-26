@@ -97,6 +97,19 @@ check('identity leaves the rows for the people vault', 'email' not in rs[0] and 
 cr = [dict(J('000000%02d' % i, '/', None, i), country=('PT' if i < 6 else 'IS')) for i in range(7)]
 check('countries under country_min are folded', L.aggregate(cr, '2026-12-17', 'example.org', country_min=5)['countries'] == {'PT': 6, 'other': 1})
 check('countries are not folded by default', L.aggregate(cr, '2026-12-17', 'example.org')['countries'] == {'PT': 6, 'IS': 1})
+# limits in the drain
+lim = L.limits({'limits': {'flood_per_pageload': 3, 'burst_per_10min': 4}})
+fl = [dict(J('0000aaaa', '/x', None, i), _at='2026-12-26T10:0%dZ' % (i % 10)) for i in range(4)] + [dict(J('0000bb01', '/y', None, 9), _at='2026-12-26T10:01Z')]
+kept, dropped = L.apply_limits(fl, lim)
+check('a page load with impossible volume is dropped and counted', len(kept) == 1 and dropped == {'2026-12-26': {'flood': 4}})
+bu = [dict(J('0000c%03d' % i, '/z', None, i), _at='2026-12-26T11:05Z') for i in range(5)]
+kept, dropped = L.apply_limits(bu, lim)
+check('a burst window is kept but marked', len(kept) == 5 and all(r.get('burst') for r in kept) and dropped == {})
+check('burst rows are kept apart from people', L.aggregate(kept, '2026-12-26', 'example.org')['totals']['views'] == 0)
+check('dropped counts reach the day report', L.aggregate([], '2026-12-26', 'example.org', dropped={'flood': 4})['dropped'] == {'flood': 4})
+al = L.alerts({'1': 820, '2': 510, '3': 5}, [10, 12, 11], L.limits({}))
+check('alerts: 800+ goes to maestro, 500+ and growth to the conductor', ('maestro', 'lane 1 has 820 pending (the host refuses new notes at 1000)') in al and any(w == 'conductor' and 'lane 2' in t for w, t in al) and any('times the usual' in t for w, t in al))
+check('limits come from the site settings', L.limits({'limits': {'alert_lane_pending': 300}})['alert_lane_pending'] == 300 and L.limits({'limits': {'alert_lane_pending': -1}})['alert_lane_pending'] == 500)
 # v1.5.0: the site address (host)
 check('a host is kept', L.clean(dict(V, host='test.mykneescore.com'), S).get('host') == 'test.mykneescore.com')
 check('a host with a path is dropped', 'host' not in L.clean(dict(V, host='evil.example/x'), S))
