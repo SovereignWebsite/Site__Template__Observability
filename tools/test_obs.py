@@ -110,6 +110,7 @@ check('dropped counts reach the day report', L.aggregate([], '2026-12-26', 'exam
 al = L.alerts({'1': 820, '2': 510, '3': 5}, [10, 12, 11], L.limits({}))
 check('alerts: 800+ goes to maestro, 500+ and growth to the conductor', ('maestro', 'lane 1 has 820 pending (the host refuses new notes at 1000)') in al and any(w == 'conductor' and 'lane 2' in t for w, t in al) and any('times the usual' in t for w, t in al))
 check('limits come from the site settings', L.limits({'limits': {'alert_lane_pending': 300}})['alert_lane_pending'] == 300 and L.limits({'limits': {'alert_lane_pending': -1}})['alert_lane_pending'] == 500)
+check('received() refuses odd file ids', L.received('²_x') is None and L.received('9' * 30 + '_x') is None and L.received('1_x') is None and L.received('1798131198471_x') == '2026-12-24T16:53Z')
 # v1.5.0: the site address (host)
 check('a host is kept', L.clean(dict(V, host='test.mykneescore.com'), S).get('host') == 'test.mykneescore.com')
 check('a host with a path is dropped', 'host' not in L.clean(dict(V, host='evil.example/x'), S))

@@ -99,7 +99,9 @@ def main():
         after = page[-1]['file_id']
     by_lane = {}
     for e in entries: by_lane.setdefault(e['inbox'], []).append(e['file_id'])
-    lanes = {str(c['tokens'].index(t) + 1) if t in c['tokens'] else '?': len(ids) for t, ids in by_lane.items()}
+    lanes = collections.Counter()
+    for t, ids in by_lane.items(): lanes[str(c['tokens'].index(t) + 1) if t in c['tokens'] else '?'] += len(ids)   # unknown lanes add up
+    lanes = dict(lanes)
     print(f'obs_drain {site} {stamp}: {len(entries)} pending ' + json.dumps(lanes))
     full = [k for k, n in lanes.items() if n >= 800]
     if full: print(f'obs_drain: WARNING lanes near full (1000 is the limit): {full}')
@@ -158,7 +160,8 @@ def main():
         have.update(cnt); open(p_, 'w').write(json.dumps(dict(have), sort_keys=True) + '\n')
     runs_p = os.path.join(dr_dir, 'runs.jsonl')
     recent = [json.loads(l).get('pending') for l in open(runs_p)][-42:] if os.path.exists(runs_p) else []
-    with open(runs_p, 'a') as fh: fh.write(json.dumps({'at': stamp, 'pending': len(entries), 'lanes': lanes, 'capped': capped}) + '\n')
+    keep = (open(runs_p).read().splitlines() if os.path.exists(runs_p) else [])[-41:]   # the last 42 runs (7 days), no more
+    open(runs_p, 'w').write('\n'.join(keep + [json.dumps({'at': stamp, 'pending': len(entries), 'lanes': lanes, 'capped': capped})]) + '\n')
     for who, text in obs_lib.alerts(lanes, recent, lim):
         print(f'obs_drain: ALERT {who}: {site}: {text}')
 
