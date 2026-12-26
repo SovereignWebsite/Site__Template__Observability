@@ -62,12 +62,14 @@ def main():
 
     def create(name, readme):
         d = os.path.join(home, name)
-        sgit(home, 'create', name, '--base-url', o.host, '--token', token, '--no-push')
+        sgit(home, 'create', name, '--base-url', o.host, '--no-push')
+        from sgit_ai.cli.CLI__Token_Store import CLI__Token_Store
+        CLI__Token_Store().save_token(token, os.path.join(home, name))   # never on the command line
         open(os.path.join(d, 'README.md'), 'w').write(readme)
         return d
 
     def push(d, msg):
-        sgit(d, 'commit', msg); sgit(d, 'push', '--token', token)
+        sgit(d, 'commit', msg); sgit(d, 'push')
         return open(os.path.join(d, '.sg_vault', 'local', 'vault_key')).read().strip()
 
     # 1. the data vault, the drain key, the lanes

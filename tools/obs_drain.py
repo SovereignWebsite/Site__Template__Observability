@@ -28,24 +28,32 @@ def post(host, vault_id, op, body, enum_key):
         return json.loads(r.read() or b'{}')
 
 
-def sgit(cwd, *a, token=None):
-    args = ['sgit', *a] + (['--token', token] if token and a[0] in ('clone', 'push') else [])
-    r = subprocess.run(args, cwd=cwd, capture_output=True, text=True)
+def sgit(cwd, *a, token=None, stdin=None):
+    """Run sgit. Never puts a vault key or token on the command line (the process list shows argv): a key goes in on
+    standard input ('-'), and the token is saved in the clone (.sg_vault/local/token, mode 600) for sgit to read."""
+    r = subprocess.run(['sgit', *a], cwd=cwd, capture_output=True, text=True, input=stdin)
     if r.returncode: raise SystemExit(f'obs_drain: sgit {a[0]} failed (exit {r.returncode})')   # never echo its output: it can hold a key
     return r.stdout + r.stderr
 
 
+def save_token(d, token):
+    if token:
+        from sgit_ai.cli.CLI__Token_Store import CLI__Token_Store
+        CLI__Token_Store().save_token(token, d)
+
+
 def ensure(d, vault_key, host, token):
     if os.path.isdir(os.path.join(d, '.sg_vault')):
-        sgit(d, 'pull'); return
+        save_token(d, token); sgit(d, 'pull'); return
     os.makedirs(os.path.dirname(d), exist_ok=True)
-    sgit(os.path.dirname(d), 'clone', vault_key, d, '--base-url', host, token=token)
+    sgit(os.path.dirname(d), 'clone', '-', d, '--base-url', host, stdin=vault_key + '\n')
+    save_token(d, token)
 
 
 def commit_push(d, msg, token):
     out = sgit(d, 'commit', msg)
     if any(w in out.lower() for w in ('nothing to commit', 'no changes')): return False
-    sgit(d, 'push', token=token); return True
+    save_token(d, token); sgit(d, 'push'); return True
 
 
 def main():
