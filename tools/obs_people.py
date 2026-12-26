@@ -19,15 +19,27 @@ IDF = ('email', 'account', 'person_name')
 
 def sgit(cwd, *a, token=None, stdin=None):
     """As obs_drain.sgit: no key or token on the command line."""
-    r = subprocess.run(['sgit', *a], cwd=cwd, capture_output=True, text=True, input=stdin)
+    env = {k: v for k, v in os.environ.items() if k in SGIT_ENV}   # never hand OBS_CREDS or other secrets to a child
+    r = subprocess.run(['sgit', *a], cwd=cwd, capture_output=True, text=True, input=stdin, env=env)
     if r.returncode: raise SystemExit(f'obs_people: sgit {a[0]} failed (exit {r.returncode})')   # never echo: it can hold a key
     return r.stdout + r.stderr
 
 
+SGIT_ENV = {'PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy',
+            'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE', 'NODE_EXTRA_CA_CERTS'}
+
+
 def save_token(d, token):
     if token:
+        if not os.path.isdir(os.path.join(d, '.sg_vault')): raise SystemExit('obs_people: cannot save the access token: ' + os.path.basename(d) + ' is not a vault clone')
         from sgit_ai.cli.CLI__Token_Store import CLI__Token_Store
         CLI__Token_Store().save_token(token, d)
+
+
+def drop_token(d):
+    """Remove the saved token after a push (it is needed only to write)."""
+    for p in (os.path.join(d, '.sg_vault', 'local', 'token'), os.path.join(d, '.sg_vault', 'token')):
+        if os.path.exists(p): os.remove(p)
 
 
 def derive(vault_key):
@@ -42,7 +54,7 @@ def creds_path(site): return os.path.expanduser(f'~/.sg-send/obs/{site}/creds.js
 def new_vault(folder, host, token):
     """Make a vault of folder's files (no history) and push it; return its vault key."""
     out = sgit(folder, 'init', '--existing', '--base-url', host) if host else sgit(folder, 'init', '--existing')
-    save_token(folder, token); sgit(folder, 'commit', 'who is who (sg-obs people vault)'); sgit(folder, 'push')
+    sgit(folder, 'commit', 'who is who (sg-obs people vault)'); save_token(folder, token); sgit(folder, 'push'); drop_token(folder)
     return open(os.path.join(folder, '.sg_vault', 'local', 'vault_key')).read().strip()
 
 
@@ -56,10 +68,10 @@ def ensure(work, site, c, host, token):
     """The people vault's clone, made on first use. Returns its folder (and saves the key in creds)."""
     d = os.path.join(work, site, 'people')
     if os.path.isdir(os.path.join(d, '.sg_vault')):
-        save_token(d, token); sgit(d, 'pull'); return d
+        sgit(d, 'pull'); return d
     if c.get('people_vault_key'):
         os.makedirs(os.path.dirname(d), exist_ok=True)
-        sgit(os.path.dirname(d), 'clone', '-', d, '--base-url', host, stdin=c['people_vault_key'] + '\n'); save_token(d, token); return d
+        sgit(os.path.dirname(d), 'clone', '-', d, '--base-url', host, stdin=c['people_vault_key'] + '\n'); return d
     os.makedirs(os.path.join(d, 'people'), exist_ok=True)
     open(os.path.join(d, 'README.md'), 'w').write(readme(site))
     open(os.path.join(d, 'people', '.keep'), 'w').write('')
@@ -154,10 +166,10 @@ def forget(work, site, who_list):
             if r.get('_f') in fids or (r.get('vid') and r['vid'] in vids): gone += 1
             else: keep.append(line)
         open(os.path.join(ev, fn), 'w').writelines(keep)
-    if 'nothing to commit' not in sgit(data, 'commit', f'forget on request: {gone} row(s)').lower(): save_token(data, token); sgit(data, 'push')
+    if 'nothing to commit' not in sgit(data, 'commit', f'forget on request: {gone} row(s)').lower(): save_token(data, token); sgit(data, 'push'); drop_token(data)
     # 3. the report vault's link to the new people vault
     rep = os.path.join(work, site, 'reports'); sgit(rep, 'pull'); link_into_report(rep, new_key)
-    if 'nothing to commit' not in sgit(rep, 'commit', 'people vault rebuilt on a removal request').lower(): save_token(rep, token); sgit(rep, 'push')
+    if 'nothing to commit' not in sgit(rep, 'commit', 'people vault rebuilt on a removal request').lower(): save_token(rep, token); sgit(rep, 'push'); drop_token(rep)
     # 4. the lanes' processed notes
     purged = purge_processed(c, host, token)
     print(f'obs_people {site}: forgot {removed} people record(s) and {gone} data row(s); people vault rebuilt without history, old one deleted; lanes purge answered {purged}')
