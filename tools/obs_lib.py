@@ -241,7 +241,7 @@ def render(days, site, stamp):
     out = [f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
            f'<title>Readers of {E(site)}</title><style>{css}</style></head><body>',
            f'<h1>Readers of {E(site)}</h1><p class="dim">Built {E(stamp)} from the sealed, anonymous notes sg-obs sends (opening and leaving a page). '
-           'No IP address, cookie or identifier that outlives a page load is collected. Counts are indicative: the lanes are public, so anyone can write a note.</p>']
+           'No IP address or cookie is collected. Where the site turns it on, a random visitor code kept in the browser (for up to 30 days by default) links one visit to the next; otherwise nothing does. Counts are indicative: the lanes are public, so anyone can write a note.</p>']
     recent = days[-30:]
     out.append('<h2>Page views, last 30 days</h2>' + _bars([(d['day'][5:], d['totals']['views']) for d in recent]))
     out.append('<div class="wrap">' + _table(['Day', 'Views', 'Reads', 'Reads of 10 s or more', 'Page loads', 'Median seconds visible', 'Bot views'],
