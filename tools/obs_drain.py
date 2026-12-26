@@ -31,29 +31,43 @@ def post(host, vault_id, op, body, enum_key):
 def sgit(cwd, *a, token=None, stdin=None):
     """Run sgit. Never puts a vault key or token on the command line (the process list shows argv): a key goes in on
     standard input ('-'), and the token is saved in the clone (.sg_vault/local/token, mode 600) for sgit to read."""
-    r = subprocess.run(['sgit', *a], cwd=cwd, capture_output=True, text=True, input=stdin)
+    env = {k: v for k, v in os.environ.items() if k in SGIT_ENV}   # never hand OBS_CREDS or other secrets to a child
+    r = subprocess.run(['sgit', *a], cwd=cwd, capture_output=True, text=True, input=stdin, env=env)
     if r.returncode: raise SystemExit(f'obs_drain: sgit {a[0]} failed (exit {r.returncode})')   # never echo its output: it can hold a key
     return r.stdout + r.stderr
 
 
+SGIT_ENV = {'PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy',
+            'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE', 'NODE_EXTRA_CA_CERTS'}
+
+
 def save_token(d, token):
     if token:
+        if not os.path.isdir(os.path.join(d, '.sg_vault')): raise SystemExit('obs_drain: cannot save the access token: ' + os.path.basename(d) + ' is not a vault clone')
         from sgit_ai.cli.CLI__Token_Store import CLI__Token_Store
         CLI__Token_Store().save_token(token, d)
 
 
+def drop_token(d):
+    """Remove the saved token after a push (it is needed only to write)."""
+    for p in (os.path.join(d, '.sg_vault', 'local', 'token'), os.path.join(d, '.sg_vault', 'token')):
+        if os.path.exists(p): os.remove(p)
+
+
 def ensure(d, vault_key, host, token):
     if os.path.isdir(os.path.join(d, '.sg_vault')):
-        save_token(d, token); sgit(d, 'pull'); return
+        sgit(d, 'pull'); return
     os.makedirs(os.path.dirname(d), exist_ok=True)
     sgit(os.path.dirname(d), 'clone', '-', d, '--base-url', host, stdin=vault_key + '\n')
-    save_token(d, token)
 
 
 def commit_push(d, msg, token):
     out = sgit(d, 'commit', msg)
     if any(w in out.lower() for w in ('nothing to commit', 'no changes')): return False
-    save_token(d, token); sgit(d, 'push'); return True
+    save_token(d, token)
+    try: sgit(d, 'push')
+    finally: drop_token(d)
+    return True
 
 
 def main():
