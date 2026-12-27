@@ -74,7 +74,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('site_dir', help='sites/<site>, holding site.json (the public config)')
     ap.add_argument('--work', default=os.path.expanduser('~/.sg-send/obs/work'))
-    ap.add_argument('--retain', type=int, default=400, help='days of raw rows to keep in the data vault')
+    ap.add_argument('--retain', type=int, default=obs_lib.RETAIN_DAYS, help='days of raw rows to keep (data and people vaults); the policy is 400, set by Dinis Cruz 26 Dec 2026')
     ap.add_argument('--dry', action='store_true', help='list and count only; change nothing')
     ap.add_argument('--forget', action='append', default=[], metavar='EMAIL_OR_ACCOUNT', help='v1.6: remove every row of a person who shared this email or account id (and rows with the same visitor id), then rebuild every day (repeatable)')
     ap.add_argument('--all-days', action='store_true', help='rebuild every day\'s report, not only the days this run touched (after a report change)')
@@ -168,10 +168,11 @@ def main():
     # v1.7.0: shared names, emails and account ids never stay in the data vault (whose history cannot be rebuilt): they move
     # to the small people vault (tools/obs_people.py), keyed by the row's file id, which a removal can rebuild fresh.
     people_recs = obs_people.split(rows)
-    if people_recs:
+    if people_recs or c.get('people_vault_key'):
         pdir = obs_people.ensure(o.work, site, c, host, token)
         obs_people.append(pdir, people_recs)
-        commit_push(pdir, f'drain {stamp}: {len(people_recs)} shared identity record(s)', token)
+        p_pruned = obs_lib.prune_days(os.path.join(pdir, 'people'), t0.strftime('%Y-%m-%d'), o.retain)   # same 400 days
+        commit_push(pdir, f'drain {stamp}: {len(people_recs)} shared identity record(s)' + (f', {len(p_pruned)} day(s) past retention removed' if p_pruned else ''), token)
         if not os.path.exists(os.path.join(rep, 'people.link.json')): obs_people.link_into_report(rep, c['people_vault_key'])
     touched = set()
     ev_dir = os.path.join(data, 'events'); os.makedirs(ev_dir, exist_ok=True)
@@ -204,11 +205,9 @@ def main():
                 else: keep.append(line if line.endswith('\n') else line + '\n')
             open(fp, 'w').writelines(keep)
         o.all_days = True
-    cutoff = (t0 - datetime.timedelta(days=o.retain)).strftime('%Y-%m-%d')
-    for fn in os.listdir(ev_dir):
-        if fn.endswith('.jsonl') and fn[:10] < cutoff: os.remove(os.path.join(ev_dir, fn))
+    pruned = obs_lib.prune_days(ev_dir, t0.strftime('%Y-%m-%d'), o.retain)    # retention: raw rows older than 400 days go
     for fp in inbox_files: os.remove(fp)               # folded in: removed in the same commit as the rows
-    commit_push(data, f'drain {stamp}: {len(rows)} row(s), {bad} undecryptable, {rejected} rejected' + (f', {from_inbox} from inbox/' if inbox_files else '') + (f', {forgotten} forgotten on request' if o.forget else ''), token)
+    commit_push(data, f'drain {stamp}: {len(rows)} row(s), {bad} undecryptable, {rejected} rejected' + (f', {from_inbox} from inbox/' if inbox_files else '') + (f', {forgotten} forgotten on request' if o.forget else '') + (f', {len(pruned)} day(s) past retention removed' if pruned else ''), token)
     for inbox, ids in done.items():                     # only after the push
         for i in range(0, len(ids), 25): post(host, vid, 'mark-processed', {'inbox': inbox, 'file_ids': ids[i:i + 25]}, c['enum_key'])
 

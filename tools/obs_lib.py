@@ -4,7 +4,7 @@ Every record on a lane is an untrusted claim: the lane tokens and the key are pu
 keeps only the fields sg-obs.js sends, each checked against a strict pattern, and drops the record if any required
 field fails. Nothing a record carries is ever rendered as HTML without escaping.
 """
-import collections, datetime, html, json, re, statistics
+import collections, datetime, html, json, os, re, statistics
 
 SCREENS = {'phone', 'tablet', 'desktop'}
 AGENTS = {'webdriver', 'headless', 'googlebot', 'bingbot', 'bot', 'synthetic'}   # v1.7.0: a synthetic user marked by the page
@@ -283,6 +283,26 @@ def render(days, site, stamp):
 
 def day_of(at):
     return at[:10]
+
+
+# Retention (Dinis Cruz, 26 Dec 2026, "Keep 400 days"): raw rows (notes) are kept up to 400 days, then deleted; the daily
+# totals (reports/days/<day>.json) stay. A note's age is counted in whole UTC days from the day it was received.
+RETAIN_DAYS = 400
+_DAY_FILE = re.compile(r'^(\d{4}-\d{2}-\d{2})\.jsonl$')
+
+
+def prune_days(folder, today, retain=RETAIN_DAYS):
+    """Delete <day>.jsonl files in folder more than `retain` days before `today` (YYYY-MM-DD). Returns the days removed.
+    A file `retain` days old stays; `retain + 1` days old goes. Anything not named <day>.jsonl is left alone."""
+    if retain < 1: raise ValueError('retain must be at least 1 day')
+    if not os.path.isdir(folder): return []
+    cutoff = (datetime.date.fromisoformat(today) - datetime.timedelta(days=retain)).isoformat()
+    gone = []
+    for fn in sorted(os.listdir(folder)):
+        m = _DAY_FILE.match(fn)
+        if m and m.group(1) < cutoff:
+            os.remove(os.path.join(folder, fn)); gone.append(m.group(1))
+    return gone
 
 
 def dumps(obj):

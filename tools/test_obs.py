@@ -117,4 +117,23 @@ check('a host with a path is dropped', 'host' not in L.clean(dict(V, host='evil.
 hv = [dict(J('00000021', '/', 'dddddddddddddddd', 1000), host='a.example'), dict(J('00000022', '/', 'eeeeeeeeeeeeeeee', 2000), host='b.example'), J('00000023', '/', 'ffffffffffffffff', 3000)]
 hd = L.aggregate(hv, '2026-12-23', 'example.org')['hosts']
 check('the report splits views by host', hd['a.example']['views'] == 1 and hd['b.example']['views'] == 1 and hd['(not recorded)']['views'] == 1)
+# retention (Dinis Cruz 26 Dec 2026, "Keep 400 days"): made-up old rows; day 401 goes, days 400 and 399 stay, totals stay
+import tempfile, datetime as _dt
+_td = tempfile.mkdtemp(); _ev = os.path.join(_td, 'events'); _days = os.path.join(_td, 'days'); os.makedirs(_ev); os.makedirs(_days)
+_today = '2026-12-27'
+def _ago(n): return (_dt.date.fromisoformat(_today) - _dt.timedelta(days=n)).isoformat()
+for n in (401, 400, 399, 0):
+    open(os.path.join(_ev, _ago(n) + '.jsonl'), 'w').write(json.dumps(dict(V, _f='x', _at=_ago(n) + 'T10:00Z')) + '\n')
+    open(os.path.join(_days, _ago(n) + '.json'), 'w').write('{}')
+open(os.path.join(_ev, 'README.md'), 'w').write('not a day file')
+_gone = L.prune_days(_ev, _today)
+check('retention is 400 days by policy', L.RETAIN_DAYS == 400)
+check('retention: day 401 goes', _gone == [_ago(401)] and not os.path.exists(os.path.join(_ev, _ago(401) + '.jsonl')))
+check('retention: days 400 and 399 stay', all(os.path.exists(os.path.join(_ev, _ago(n) + '.jsonl')) for n in (400, 399, 0)))
+check('retention: other files stay', os.path.exists(os.path.join(_ev, 'README.md')))
+check('retention: daily totals stay', L.prune_days(_days, _today) == [] and len(os.listdir(_days)) == 4)
+check('retention: a second run removes nothing more', L.prune_days(_ev, _today) == [])
+try: L.prune_days(_ev, _today, 0); check('retention: 0 days is refused', False)
+except ValueError: check('retention: 0 days is refused', True)
+import shutil as _sh; _sh.rmtree(_td)
 print('all passed' if not fails else f'{fails} failed'); sys.exit(1 if fails else 0)
