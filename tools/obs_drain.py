@@ -207,7 +207,10 @@ def main():
                 else: keep.append(line if line.endswith('\n') else line + '\n')
             open(fp, 'w').writelines(keep)
         o.all_days = True
-    pruned = obs_lib.prune_days(ev_dir, t0.strftime('%Y-%m-%d'), retain_days) if retain_days else []   # retention per site: 400 days unless "forever"
+    before = obs_lib.kept_from(pub)                         # "forever" from a moment: notes before it keep the 400-day promise
+    if retain_days: pruned = obs_lib.prune_days(ev_dir, t0.strftime('%Y-%m-%d'), retain_days)
+    elif before: pruned = obs_lib.prune_days(ev_dir, t0.strftime('%Y-%m-%d'), o.retain, before=before)
+    else: pruned = []
     for fp in inbox_files: os.remove(fp)               # folded in: removed in the same commit as the rows
     commit_push(data, f'drain {stamp}: {len(rows)} row(s), {bad} undecryptable, {rejected} rejected' + (f', {from_inbox} from inbox/' if inbox_files else '') + (f', {forgotten} forgotten on request' if o.forget else '') + (f', {len(pruned)} day(s) past retention removed' if pruned else ''), token)
     for inbox, ids in done.items():                     # only after the push

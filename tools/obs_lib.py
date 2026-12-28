@@ -298,17 +298,43 @@ def retain_for(pub, cli=RETAIN_DAYS):
     return None if pub.get('retain') == 'forever' else cli
 
 
-def prune_days(folder, today, retain=RETAIN_DAYS):
-    """Delete <day>.jsonl files in folder more than `retain` days before `today` (YYYY-MM-DD). Returns the days removed.
-    A file `retain` days old stays; `retain + 1` days old goes. Anything not named <day>.jsonl is left alone."""
+_STAMP = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$')
+
+
+def kept_from(pub):
+    """site.json "retain_kept_from": "YYYY-MM-DDTHH:MMZ" with "retain": "forever": notes received before that moment were
+    sent under a notice that promised 400 days, so they keep that promise; later notes are kept (send.sgit.ai, 28 Dec 2026)."""
+    v = pub.get('retain_kept_from')
+    if v is None: return None
+    if not isinstance(v, str) or not _STAMP.match(v): raise ValueError(f'site.json retain_kept_from {v!r} is not YYYY-MM-DDTHH:MMZ')
+    return v
+
+
+def prune_days(folder, today, retain=RETAIN_DAYS, before=None):
+    """Delete <day>.jsonl files in folder more than `retain` days before `today` (YYYY-MM-DD). Returns the days changed.
+    A file `retain` days old stays; `retain + 1` days old goes. Anything not named <day>.jsonl is left alone.
+    With `before` (YYYY-MM-DDTHH:MMZ), only rows received before that moment go: older days are removed whole, the day of
+    `before` keeps its rows from that moment on, and later days are not touched."""
     if retain < 1: raise ValueError('retain must be at least 1 day')
     if not os.path.isdir(folder): return []
     cutoff = (datetime.date.fromisoformat(today) - datetime.timedelta(days=retain)).isoformat()
     gone = []
     for fn in sorted(os.listdir(folder)):
         m = _DAY_FILE.match(fn)
-        if m and m.group(1) < cutoff:
-            os.remove(os.path.join(folder, fn)); gone.append(m.group(1))
+        if not m or m.group(1) >= cutoff: continue
+        day, p = m.group(1), os.path.join(folder, fn)
+        if before is None or day < before[:10]:
+            os.remove(p); gone.append(day)
+        elif day == before[:10]:
+            lines = open(p).readlines(); keep = []
+            for line in lines:
+                try: at = json.loads(line).get('_at') or ''
+                except Exception: at = ''
+                if at >= before: keep.append(line)
+            if len(keep) != len(lines):
+                if keep: open(p, 'w').writelines(keep)
+                else: os.remove(p)
+                gone.append(day)
     return gone
 
 
