@@ -262,7 +262,8 @@
     }
     var drawSwitch = function () {
       Array.prototype.forEach.call(document.querySelectorAll('[data-sg-obs-switch]'), function (s) {
-        var ae = document.activeElement, had = ae && ae !== s && s.contains(ae) ? (ae.className || '').split(' ')[0] : ''   // v1.6.2: #648
+        var ae = document.activeElement, had = ''                                   // v1.6.2: #648, only our own controls
+        if (ae && ae !== s && s.contains(ae) && ae.classList) ['sg-obs-btn', 'sg-obs-who'].forEach(function (k) { if (!had && ae.classList.contains(k)) had = k })
         s.textContent = ''
         var t = document.createElement('span')
         if (!live) { t.textContent = 'Page counting is off on this copy of the site.'; s.appendChild(t); return }
