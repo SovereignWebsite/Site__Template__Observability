@@ -81,6 +81,7 @@ def main():
     o = ap.parse_args()
     pub = json.load(open(os.path.join(o.site_dir, 'site.json')))
     retain_days = obs_lib.retain_for(pub, o.retain)       # None: this site keeps its raw rows (site.json "retain": "forever")
+    if 'retain' in pub and pub['retain'] != 'forever': print(f'obs_drain: {pub.get("site")}: site.json retain {pub["retain"]!r} is not understood; keeping the {o.retain}-day policy')
     site = pub['site']
     allc = json.loads(os.environ['OBS_CREDS']) if os.environ.get('OBS_CREDS') else json.load(open(os.path.expanduser(f'~/.sg-send/obs/{site}/creds.json')))
     c = allc[site] if site in allc else allc if allc.get('site') == site else None
@@ -172,7 +173,7 @@ def main():
     if people_recs or c.get('people_vault_key'):
         pdir = obs_people.ensure(o.work, site, c, host, token)
         obs_people.append(pdir, people_recs)
-        p_pruned = obs_lib.prune_days(os.path.join(pdir, 'people'), t0.strftime('%Y-%m-%d'), retain_days) if retain_days else []   # same policy
+        p_pruned = obs_lib.prune_days(os.path.join(pdir, 'people'), t0.strftime('%Y-%m-%d'), o.retain)   # shared identities: always the 400-day policy, also where rows are kept
         commit_push(pdir, f'drain {stamp}: {len(people_recs)} shared identity record(s)' + (f', {len(p_pruned)} day(s) past retention removed' if p_pruned else ''), token)
         if not os.path.exists(os.path.join(rep, 'people.link.json')): obs_people.link_into_report(rep, c['people_vault_key'])
     touched = set()

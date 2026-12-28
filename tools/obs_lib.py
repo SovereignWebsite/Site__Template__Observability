@@ -293,7 +293,8 @@ _DAY_FILE = re.compile(r'^(\d{4}-\d{2}-\d{2})\.jsonl$')
 
 def retain_for(pub, cli=RETAIN_DAYS):
     """Days of raw rows to keep for a site, or None to keep them for as long as the site runs. site.json "retain": "forever"
-    turns the deletion off for that site only (newsroom.sgit.ai, Dinis Cruz 28 Dec 2026); anything else keeps the policy."""
+    turns the deletion of raw rows off for that site only (newsroom.sgit.ai, Dinis Cruz 28 Dec 2026); anything else keeps the
+    policy. Shared identities (the people vault) always keep the 400-day policy."""
     return None if pub.get('retain') == 'forever' else cli
 
 
