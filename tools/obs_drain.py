@@ -80,6 +80,7 @@ def main():
     ap.add_argument('--all-days', action='store_true', help='rebuild every day\'s report, not only the days this run touched (after a report change)')
     o = ap.parse_args()
     pub = json.load(open(os.path.join(o.site_dir, 'site.json')))
+    retain_days = obs_lib.retain_for(pub, o.retain)       # None: this site keeps its raw rows (site.json "retain": "forever")
     site = pub['site']
     allc = json.loads(os.environ['OBS_CREDS']) if os.environ.get('OBS_CREDS') else json.load(open(os.path.expanduser(f'~/.sg-send/obs/{site}/creds.json')))
     c = allc[site] if site in allc else allc if allc.get('site') == site else None
@@ -171,7 +172,7 @@ def main():
     if people_recs or c.get('people_vault_key'):
         pdir = obs_people.ensure(o.work, site, c, host, token)
         obs_people.append(pdir, people_recs)
-        p_pruned = obs_lib.prune_days(os.path.join(pdir, 'people'), t0.strftime('%Y-%m-%d'), o.retain)   # same 400 days
+        p_pruned = obs_lib.prune_days(os.path.join(pdir, 'people'), t0.strftime('%Y-%m-%d'), retain_days) if retain_days else []   # same policy
         commit_push(pdir, f'drain {stamp}: {len(people_recs)} shared identity record(s)' + (f', {len(p_pruned)} day(s) past retention removed' if p_pruned else ''), token)
         if not os.path.exists(os.path.join(rep, 'people.link.json')): obs_people.link_into_report(rep, c['people_vault_key'])
     touched = set()
@@ -205,7 +206,7 @@ def main():
                 else: keep.append(line if line.endswith('\n') else line + '\n')
             open(fp, 'w').writelines(keep)
         o.all_days = True
-    pruned = obs_lib.prune_days(ev_dir, t0.strftime('%Y-%m-%d'), o.retain)    # retention: raw rows older than 400 days go
+    pruned = obs_lib.prune_days(ev_dir, t0.strftime('%Y-%m-%d'), retain_days) if retain_days else []   # retention per site: 400 days unless "forever"
     for fp in inbox_files: os.remove(fp)               # folded in: removed in the same commit as the rows
     commit_push(data, f'drain {stamp}: {len(rows)} row(s), {bad} undecryptable, {rejected} rejected' + (f', {from_inbox} from inbox/' if inbox_files else '') + (f', {forgotten} forgotten on request' if o.forget else '') + (f', {len(pruned)} day(s) past retention removed' if pruned else ''), token)
     for inbox, ids in done.items():                     # only after the push

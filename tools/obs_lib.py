@@ -291,6 +291,12 @@ RETAIN_DAYS = 400
 _DAY_FILE = re.compile(r'^(\d{4}-\d{2}-\d{2})\.jsonl$')
 
 
+def retain_for(pub, cli=RETAIN_DAYS):
+    """Days of raw rows to keep for a site, or None to keep them for as long as the site runs. site.json "retain": "forever"
+    turns the deletion off for that site only (newsroom.sgit.ai, Dinis Cruz 28 Dec 2026); anything else keeps the policy."""
+    return None if pub.get('retain') == 'forever' else cli
+
+
 def prune_days(folder, today, retain=RETAIN_DAYS):
     """Delete <day>.jsonl files in folder more than `retain` days before `today` (YYYY-MM-DD). Returns the days removed.
     A file `retain` days old stays; `retain + 1` days old goes. Anything not named <day>.jsonl is left alone."""
