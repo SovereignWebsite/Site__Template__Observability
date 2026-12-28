@@ -101,7 +101,9 @@ check('countries are not folded by default', L.aggregate(cr, '2026-12-17', 'exam
 lim = L.limits({'limits': {'flood_per_pageload': 3, 'burst_per_10min': 4}})
 fl = [dict(J('0000aaaa', '/x', None, i), _at='2026-12-26T10:0%dZ' % (i % 10)) for i in range(4)] + [dict(J('0000bb01', '/y', None, 9), _at='2026-12-26T10:01Z')]
 kept, dropped = L.apply_limits(fl, lim)
-check('a page load with impossible volume is dropped and counted', len(kept) == 1 and dropped == {'2026-12-26': {'flood': 4}})
+check('a page load with impossible volume is dropped and counted, by class', len(kept) == 1 and dropped == {'2026-12-26': {'flood': 4, 'flood:people': 4}})
+fw = [dict(J('0000dddd', '/x', None, i), _at='2026-12-26T10:00Z', agent='webdriver', via=('synthetic-checks' if i % 2 else None)) for i in range(4)] + [dict(J('0000eeee', '/x', None, i), _at='2026-12-26T10:00Z', via='synthetic-x') for i in range(4)]
+check('flood classes: agent first, then via synthetic', L.apply_limits(fw, lim)[1] == {'2026-12-26': {'flood': 8, 'flood:webdriver': 4, 'flood:synthetic': 4}})
 bu = [dict(J('0000c%03d' % i, '/z', None, i), _at='2026-12-26T11:05Z') for i in range(5)]
 kept, dropped = L.apply_limits(bu, lim)
 check('a burst window is kept but marked', len(kept) == 5 and all(r.get('burst') for r in kept) and dropped == {})

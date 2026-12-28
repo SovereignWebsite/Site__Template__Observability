@@ -359,6 +359,13 @@ def limits(pub):
     return out
 
 
+def _flood_class(r):
+    """The class a dropped row declared: its agent (webdriver, bot, synthetic, ...), synthetic if its via says so, else people."""
+    a = r.get('agent')
+    if a: return a if a in AGENTS else 'bot'
+    return 'synthetic' if str(r.get('via') or '').startswith('synthetic') else 'people'
+
+
 def apply_limits(rows, lim):
     """Drop page loads with impossible volume (counted 'flood' by day); mark rows in a 10-minute window over the burst
     ceiling as burst (kept, apart from people). Returns (kept rows, {day: {reason: n}})."""
@@ -366,7 +373,9 @@ def apply_limits(rows, lim):
     dropped = collections.defaultdict(collections.Counter)
     kept = []
     for r in rows:
-        if by_pv[r['pv']] > lim['flood_per_pageload']: dropped[r['_at'][:10]]['flood'] += 1
+        if by_pv[r['pv']] > lim['flood_per_pageload']:
+            d = dropped[r['_at'][:10]]; d['flood'] += 1                  # the total, as before
+            d['flood:' + _flood_class(r)] += 1                            # and by class (send conductor, 28 Dec): counts only, no rows
         else: kept.append(r)
     win = collections.Counter(r['_at'][:15] for r in kept)        # 'YYYY-MM-DDTHH:M' = a 10-minute window
     for r in kept:
