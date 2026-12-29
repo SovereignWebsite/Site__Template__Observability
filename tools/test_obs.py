@@ -3,7 +3,7 @@
 import os, sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import json
+import json, collections
 import obs_lib as L
 
 S = {'example.org'}
@@ -154,9 +154,33 @@ check('kept_from: read from site.json and checked', L.kept_from({'retain_kept_fr
 try: L.kept_from({'retain_kept_from': '28 Dec'}); check('kept_from: a bad value is refused', False)
 except ValueError: check('kept_from: a bad value is refused', True)
 _sh.rmtree(_td)
-# #853: file steps are detached: no vid, country, referrer or identity; the hour only; a hash for the file id
-_d = L.detach(dict(V, type='event', name='file.size', value='4m', vid='aaaaaaaaaaaaaaaa', country='PT', ref='www.linkedin.com', email='a@b.co', _at='2026-12-29T16:47Z', _f='1798562820123_abc'))
-check('detach: nothing that joins a file step to a visit', not any(k in _d for k in ('vid', 'country', 'email')) and _d['ref'] == '' and _d['_at'] == '2026-12-29T16:00Z' and _d['_f'].startswith('h') and '1798562820123' not in _d['_f'])
-check('detach: the same file id gives the same hash (duplicates still skipped)', L.detach(dict(V, type='event', name='file.way', _f='1_x', _at='2026-12-29T16:47Z'))['_f'] == L.detach(dict(V, type='event', name='file.way', _f='1_x', _at='2026-12-29T16:47Z'))['_f'])
-check('detach: other steps are untouched', L.detach(dict(V, type='event', name='secret.read', vid='aaaaaaaaaaaaaaaa', _at='2026-12-29T16:47Z', _f='1_x'))['_at'] == '2026-12-29T16:47Z')
+# #853 (cl-1.security.semgrep): file steps are never rows; only counts per hour, for hours that are over
+_now = '2026-12-29T17:30Z'
+def _visit(vid, pvid, hh, mm):
+    at = '2026-12-29T%02d:%02dZ' % (hh, mm)
+    base = dict(V, pv=pvid, vid=vid, _at=at)
+    out = [dict(base, type='view', _f='%d_v%s' % (hh * 100 + mm, vid[:2]))]
+    for n, v in (('file.sent', None), ('file.size', '4m'), ('file.type', 'pdf'), ('file.way', 'parts')):
+        e = dict(V, type='event', name=n, pv='%08x' % (hash(n + vid) & 0xffffffff), ref='', _at=at, _f='%d_%s%s' % (hh * 100 + mm, n, vid[:2]))
+        if v: e['value'] = v
+        out.append(e)
+    out.append(dict(base, type='read', visible_s=30, scroll=0.5, _f='%d_r%s' % (hh * 100 + mm, vid[:2])))
+    return out
+_rows, _cnt, _deferred = [], collections.Counter(), []
+for r in _visit('aaaaaaaaaaaaaaaa', 'a1a1a1a1', 16, 10) + _visit('bbbbbbbbbbbbbbbb', 'b2b2b2b2', 17, 20):
+    w = L.route(r, _now)
+    if w == 'row': _rows.append(r)
+    elif w == 'count': _cnt[L.alone_key(r)] += 1
+    else: _deferred.append(r)
+check('#853: no file step is kept as a row, so none sits next to a visitor id', not any(L.is_detached(r) for r in _rows) and all('vid' in r for r in _rows))
+check('#853: the hour that is over becomes counts only', _cnt == collections.Counter({('16', 'file.sent', '', 'people'): 1, ('16', 'file.size', '4m', 'people'): 1, ('16', 'file.type', 'pdf', 'people'): 1, ('16', 'file.way', 'parts', 'people'): 1}))
+check('#853: file steps of the current hour stay pending', len(_deferred) == 4 and all(r['_at'].startswith('2026-12-29T17') for r in _deferred))
+_td = tempfile.mkdtemp(); _ap = os.path.join(_td, '2026-12-29.alone.json')
+L.merge_alone(_ap, _cnt); _m = L.merge_alone(_ap, collections.Counter({('16', 'file.size', '4m', 'people'): 2, ('16', 'file.size', '4m', 'webdriver'): 1}))
+check('#853: the counts file holds counts only, sorted, and adds up', all(set(x) == {'hour', 'name', 'value', 'class', 'n'} for x in _m) and _m == sorted(_m, key=lambda x: (x['hour'], x['name'], x['value'], x['class'])) and [x['n'] for x in _m if x['value'] == '4m' and x['class'] == 'people'] == [3])
+_sum = L.aggregate([], '2026-12-29', 'example.org', alone=_m)['files']
+check('#853: the report counts people apart from automated', _sum['people']['file.size'] == {'4m': 3} and _sum['automated'] == 1)
+check('#853: the public page hides cells under 5', 'fewer than 5' in L.render([L.aggregate([], '2026-12-29', 'example.org', alone=_m)], 'example.org', 'x'))
+check('#853: an automated agent stays apart', L.row_class({'agent': 'webdriver'}) == 'webdriver' and L.row_class({'via': 'synthetic-checks'}) == 'synthetic' and L.row_class({}) == 'people' and L.row_class({'agent': 'evil'}) == 'bot')
+_sh.rmtree(_td)
 print('all passed' if not fails else f'{fails} failed'); sys.exit(1 if fails else 0)

@@ -119,6 +119,8 @@ def main():
     lim = obs_lib.limits(pub)
     drops = collections.defaultdict(collections.Counter)   # limits: {day: {reason: n}}, nothing dropped silently
 
+    alone = collections.defaultdict(collections.Counter)  # #853: {day: {(hour, name, value, class): n}}
+
     def take(f):                                        # open, check and keep one lane record (from the lanes or inbox/)
         nonlocal bad, rejected
         try:
@@ -130,7 +132,11 @@ def main():
         if row is None or at is None: rejected += 1; drops[(at or stamp)[:10]]['rejected'] += 1; return
         if 'host' in row and row['host'] not in hosts: row['host'] = '(other)'   # OV15-R2: lanes are public; keep only this site's configured hosts
         row['_at'], row['_f'] = at, f['file_id']
-        rows.append(obs_lib.detach(row))                 # #853: file steps keep nothing that joins them
+        way = obs_lib.route(row, stamp)                  # #853: file steps become counts per hour, never rows
+        if way == 'defer': return False                  # their hour is not over: the note stays pending
+        if way == 'count': alone[row['_at'][:10]][obs_lib.alone_key(row)] += 1; return True
+        rows.append(row)
+        return True
 
     # v1.5: records a browser drained (report app, "Drain now") wait in the data vault's inbox/, still sealed. They are
     # opened and checked here exactly as the lanes' records, then the inbox files are removed in the same commit.
@@ -141,19 +147,20 @@ def main():
         if not os.path.isdir(inbox_dir): continue
         for fn in sorted(os.listdir(inbox_dir)):
             if not fn.endswith('.jsonl'): continue
+            later = []                                   # #853: file steps of the current hour wait here, still sealed
             for line in open(os.path.join(inbox_dir, fn)):
                 try: f = json.loads(line)
                 except Exception: continue
                 if isinstance(f, dict) and isinstance(f.get('file_id'), str) and isinstance(f.get('content'), str):
-                    take(f); from_inbox += 1
-            inbox_files.append(os.path.join(inbox_dir, fn))
+                    if take(f) is False: later.append(line if line.endswith('\n') else line + '\n')
+                    else: from_inbox += 1
+            inbox_files.append((os.path.join(inbox_dir, fn), later))
     capped = False
     for inbox, ids in by_lane.items():
         for i in range(0, len(ids), 25):
             if len(rows) >= lim['max_rows_per_run']: capped = True; break   # limits: the rest stay pending for the next run
             for f in post(host, vid, 'fetch', {'inbox': inbox, 'file_ids': ids[i:i + 25]}, c['enum_key']).get('files', []):
-                done.setdefault(inbox, []).append(f['file_id'])
-                take(f)
+                if take(f) is not False: done.setdefault(inbox, []).append(f['file_id'])   # deferred ones stay pending
     rows, flood = obs_lib.apply_limits(rows, lim)
     for day, cnt in flood.items(): drops[day].update(cnt)
     dr_dir = os.path.join(data, 'drops'); os.makedirs(dr_dir, exist_ok=True)
@@ -176,7 +183,7 @@ def main():
         p_pruned = obs_lib.prune_days(os.path.join(pdir, 'people'), t0.strftime('%Y-%m-%d'), o.retain)   # shared identities: always the 400-day policy, also where rows are kept
         commit_push(pdir, f'drain {stamp}: {len(people_recs)} shared identity record(s)' + (f', {len(p_pruned)} day(s) past retention removed' if p_pruned else ''), token)
         if not os.path.exists(os.path.join(rep, 'people.link.json')): obs_people.link_into_report(rep, c['people_vault_key'])
-    touched = set()
+    touched = set(alone)
     ev_dir = os.path.join(data, 'events'); os.makedirs(ev_dir, exist_ok=True)
     for day in sorted({obs_lib.day_of(r['_at']) for r in rows}):
         p = os.path.join(ev_dir, f'{day}.jsonl')
@@ -211,7 +218,11 @@ def main():
     if retain_days: pruned = obs_lib.prune_days(ev_dir, t0.strftime('%Y-%m-%d'), retain_days)
     elif before: pruned = obs_lib.prune_days(ev_dir, t0.strftime('%Y-%m-%d'), o.retain, before=before)
     else: pruned = []
-    for fp in inbox_files: os.remove(fp)               # folded in: removed in the same commit as the rows
+    for fp, later in inbox_files:                       # folded in: removed in the same commit as the rows
+        if later: open(fp, 'w').writelines(later)       # #853: only file steps of the current hour stay, still sealed
+        else: os.remove(fp)
+    for day, cnt in alone.items():                      # #853: counts per hour, in a file of their own, never rows
+        obs_lib.merge_alone(os.path.join(ev_dir, f'{day}.alone.json'), cnt)
     commit_push(data, f'drain {stamp}: {len(rows)} row(s), {bad} undecryptable, {rejected} rejected' + (f', {from_inbox} from inbox/' if inbox_files else '') + (f', {forgotten} forgotten on request' if o.forget else '') + (f', {len(pruned)} day(s) past retention removed' if pruned else ''), token)
     for inbox, ids in done.items():                     # only after the push
         for i in range(0, len(ids), 25): post(host, vid, 'mark-processed', {'inbox': inbox, 'file_ids': ids[i:i + 25]}, c['enum_key'])
@@ -232,8 +243,8 @@ def main():
     for day in sorted(touched):
         p = os.path.join(ev_dir, f'{day}.jsonl')
         day_rows = [json.loads(l) for l in open(p)] if os.path.exists(p) else []
-        if not day_rows and not os.path.exists(os.path.join(days_dir, f'{day}.json')) and day != today: continue
-        with open(os.path.join(days_dir, f'{day}.json'), 'w') as fh: fh.write(obs_lib.dumps(obs_lib.aggregate(day_rows, day, site, vids_before(day), int(pub.get('country_min') or 0), json.load(open(os.path.join(dr_dir, f'{day}.json'))) if os.path.exists(os.path.join(dr_dir, f'{day}.json')) else None)))
+        if not day_rows and not os.path.exists(os.path.join(days_dir, f'{day}.json')) and not os.path.exists(os.path.join(ev_dir, f'{day}.alone.json')) and day != today: continue
+        with open(os.path.join(days_dir, f'{day}.json'), 'w') as fh: fh.write(obs_lib.dumps(obs_lib.aggregate(day_rows, day, site, vids_before(day), int(pub.get('country_min') or 0), json.load(open(os.path.join(dr_dir, f'{day}.json'))) if os.path.exists(os.path.join(dr_dir, f'{day}.json')) else None, json.load(open(os.path.join(ev_dir, f'{day}.alone.json'))) if os.path.exists(os.path.join(ev_dir, f'{day}.alone.json')) else None)))
     days = [json.load(open(os.path.join(days_dir, f))) for f in sorted(os.listdir(days_dir)) if f.endswith('.json')]
     with open(os.path.join(rep, 'index.html'), 'w') as fh: fh.write(obs_lib.render(days, site, stamp))
     with open(os.path.join(rep, 'latest.json'), 'w') as fh:

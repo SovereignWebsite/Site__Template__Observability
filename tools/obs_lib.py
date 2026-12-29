@@ -98,7 +98,7 @@ def _median(xs):
     return round(statistics.median(xs), 2) if xs else None
 
 
-def aggregate(rows, day, site, earlier_vids=frozenset(), country_min=0, dropped=None):
+def aggregate(rows, day, site, earlier_vids=frozenset(), country_min=0, dropped=None, alone=None):
     """One day's report from that day's clean rows (each with '_at'). Counts only; no row, no page-load id, no visitor id.
     earlier_vids: visitor ids seen on earlier days, to count returning visitors."""
     seen, uniq = set(), []
@@ -168,6 +168,7 @@ def aggregate(rows, day, site, earlier_vids=frozenset(), country_min=0, dropped=
         'hours_utc': {h: hours[h] for h in sorted(hours)},
         'pages': page_rows,
         'events': {'by_name': dict(ev_names.most_common()), 'by_value': dict(ev_values.most_common())},
+        'files': alone_summary(alone),                       # #853: counts per hour only, never rows
         'hosts': hosts,
         'journeys': journeys,
         'automated': automated,
@@ -265,6 +266,8 @@ def render(days, site, stamp):
         s = last['sources']
         out.append('<h2>Where readers came from</h2>' + _table(['Source', 'Views'], [('direct or unknown', s['direct']), ('another page of this site', s['internal'])] + list(s['other_sites'].items())))
         ev = last.get('events') or {}
+        fl = (last.get('files') or {}).get('people') or {}
+        if fl: out.append('<h2>Files sent (people)</h2>' + _table(['Step', 'Value', 'Count'], [(k, v, n if n >= 5 else 'fewer than 5') for k, vals in fl.items() for v, n in vals.items()]))
         if ev.get('by_name'): out.append('<h2>Usage events</h2>' + _table(['Event', 'Count'], list(ev['by_name'].items())) + (_table(['Event = value', 'Count'], list(ev['by_value'].items())) if ev.get('by_value') else ''))
         drp = last.get('dropped') or {}
         if drp: out.append('<h2>Notes not kept (limits)</h2>' + _table(['Reason', 'Notes'], sorted(drp.items())) + '<p>Undecryptable or rejected notes, and page loads with more notes than a browser can send (flood), are counted here, never kept. Burst windows are kept and counted apart from people; a burst window may hold real visits.</p>')
@@ -282,20 +285,53 @@ def render(days, site, stamp):
 
 
 # Issues__Send #853 (files sent as a KPI; four separate events, cl-1.security.semgrep 29 Dec 2026): these steps must not be
-# joined again to each other or to a visit. Whatever a note carries, the drain keeps no visitor id, country, referrer or
-# identity for them, keeps the hour of arrival only, and stores a hash of the host's file id (whose digits are the arrival
-# time to the millisecond) instead of the id, kept only to skip duplicates.
+# joined again to each other or to a visit, by a field, by the order of rows, or by a commit. So the drain keeps no row of
+# them at all: only counts per hour, {hour, name, value, class, n}, in events/<day>.alone.json, and only for hours that are
+# over (a note of the current hour stays pending until a later run). Duplicates are avoided by marking the notes done on
+# the host after the same push, as for every other note.
 DETACHED = frozenset({'file.sent', 'file.size', 'file.type', 'file.way'})
 
 
-def detach(row):
-    """Strip what could join a DETACHED step to anything else. Returns the row (changed in place)."""
-    if row.get('type') != 'event' or row.get('name') not in DETACHED: return row
-    for k in ('vid', 'country', 'email', 'account', 'person_name'): row.pop(k, None)
-    row['ref'] = ''
-    if row.get('_at'): row['_at'] = row['_at'][:13] + ':00Z'
-    if row.get('_f'): row['_f'] = 'h' + hashlib.sha256(row['_f'].encode()).hexdigest()[:32]
-    return row
+def is_detached(row):
+    return row.get('type') == 'event' and row.get('name') in DETACHED
+
+
+def row_class(r):
+    """people, synthetic, or the agent a row declared: the same split as the report's people and automated."""
+    a = r.get('agent')
+    if a: return a if a in AGENTS else 'bot'
+    return 'synthetic' if str(r.get('via') or '').startswith('synthetic') else 'people'
+
+
+def route(row, now):
+    """'row' for an ordinary note, 'count' for a DETACHED step whose hour is over, 'defer' for one of the current hour
+    (now: the run's time, 'YYYY-MM-DDTHH:MMZ'). row['_at'] must be set."""
+    if not is_detached(row): return 'row'
+    return 'count' if row['_at'][:13] < now[:13] else 'defer'
+
+
+def alone_key(row):
+    return (row['_at'][11:13], row['name'], row.get('value') or '', row_class(row))
+
+
+def merge_alone(path, counter):
+    """Add counts {(hour, name, value, class): n} to events/<day>.alone.json, written sorted, never a row."""
+    have = collections.Counter()
+    if os.path.exists(path):
+        for x in json.load(open(path)): have[(x['hour'], x['name'], x['value'], x['class'])] += int(x['n'])
+    have.update(counter)
+    out = [{'hour': k[0], 'name': k[1], 'value': k[2], 'class': k[3], 'n': n} for k, n in sorted(have.items())]
+    with open(path, 'w') as fh: fh.write(dumps(out))
+    return out
+
+
+def alone_summary(items):
+    """The day's file steps for the report: people only by name and value, and what was automated, as one total."""
+    people, auto = collections.defaultdict(collections.Counter), 0
+    for x in items or []:
+        if x['class'] == 'people': people[x['name']][x['value'] or '(none)'] += x['n']
+        else: auto += x['n']
+    return {'people': {k: dict(sorted(v.items())) for k, v in sorted(people.items())}, 'automated': auto}
 
 
 def day_of(at):
