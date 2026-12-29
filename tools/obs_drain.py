@@ -134,7 +134,10 @@ def main():
         row['_at'], row['_f'] = at, f['file_id']
         way = obs_lib.route(row, stamp)                  # #853: file steps become counts per hour, never rows
         if way == 'defer': return False                  # their hour is not over: the note stays pending
-        if way == 'count': alone[row['_at'][:10]][obs_lib.alone_key(row)] += 1; return True
+        if way == 'count':
+            alone[row['_at'][:10]][obs_lib.alone_key(row)] += 1
+            if 'vid' in row: drops[row['_at'][:10]]['detached-with-id'] += 1   # sent with event(), not alone(): counted, the id never kept
+            return True
         rows.append(row)
         return True
 
