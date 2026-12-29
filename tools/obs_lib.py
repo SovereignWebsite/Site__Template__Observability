@@ -44,6 +44,7 @@ def clean(ev, sites, identity=False):
     out = {'v': 1, 'type': ev['type'], 'site': ev['site'], 'path': path, 'pv': pv, 'ref': ref, 'screen': screen}
     if isinstance(ev.get('ver'), str) and RE_VER.match(ev['ver']): out['ver'] = ev['ver']
     if isinstance(ev.get('via'), str) and RE_TAG.match(ev['via']): out['via'] = ev['via']
+    if ev.get('input') in ('yes', 'no'): out['input'] = ev['input']   # client v1.6.4: a trusted input on this page load
     if ev.get('agent') in AGENTS: out['agent'] = ev['agent']
     if isinstance(ev.get('country'), str) and RE_CC.match(ev['country']): out['country'] = ev['country']   # v1.2.0: from the browser's time zone
     if isinstance(ev.get('host'), str) and RE_HOST.match(ev['host']): out['host'] = ev['host']   # v1.5.0: the site address it came from
@@ -155,6 +156,7 @@ def aggregate(rows, day, site, earlier_vids=frozenset(), country_min=0, dropped=
         k = r.get('email') or r.get('account')
         if k: ident[k][{'view': 'views', 'read': 'reads', 'event': 'events'}[r['type']]] += 1
     hours = collections.Counter(r['_at'][11:13] for r in views if r.get('_at'))
+    signs = human_signs(people)
     return {
         'schema': 'sg-obs/day/v1', 'site': site, 'day': day,
         'totals': {'views': len(views), 'reads': len(reads), 'reads_10s': sum(1 for r in reads if r['visible_s'] >= ENGAGED), 'page_loads': len({r['pv'] for r in people}),
@@ -169,6 +171,8 @@ def aggregate(rows, day, site, earlier_vids=frozenset(), country_min=0, dropped=
         'pages': page_rows,
         'events': {'by_name': dict(ev_names.most_common()), 'by_value': dict(ev_values.most_common())},
         'files': alone_summary(alone),                       # #853: counts per hour only, never rows
+        'identity_steps': alone_summary(alone, None),        # sign-in, identity and key steps: counts per hour only, never rows
+        'signs': signs,                                      # page loads that show a sign of a person (see human_signs)
         'hosts': hosts,
         'journeys': journeys,
         'automated': automated,
@@ -266,6 +270,10 @@ def render(days, site, stamp):
         s = last['sources']
         out.append('<h2>Where readers came from</h2>' + _table(['Source', 'Views'], [('direct or unknown', s['direct']), ('another page of this site', s['internal'])] + list(s['other_sites'].items())))
         ev = last.get('events') or {}
+        il = (last.get('identity_steps') or {}).get('people') or {}
+        if il: out.append('<h2>Sign-in, identities and keys (people)</h2>' + _table(['Step', 'Value', 'Count'], [(k, v, n if n >= 5 else 'fewer than 5') for k, vals in il.items() for v, n in vals.items()]))
+        sg = last.get('signs') or {}
+        if sg.get('page_loads'): out.append(f"<p>Page loads counted as people that show a sign of a person (an input, a read of 10 s or more, a scroll or a step): {sg['with_any_sign']} of {sg['page_loads']}.</p>")
         fl = (last.get('files') or {}).get('people') or {}
         if fl: out.append('<h2>Files sent (people)</h2>' + _table(['Step', 'Value', 'Count'], [(k, v, n if n >= 5 else 'fewer than 5') for k, vals in fl.items() for v, n in vals.items()]))
         if ev.get('by_name'): out.append('<h2>Usage events</h2>' + _table(['Event', 'Count'], list(ev['by_name'].items())) + (_table(['Event = value', 'Count'], list(ev['by_value'].items())) if ev.get('by_value') else ''))
@@ -289,7 +297,32 @@ def render(days, site, stamp):
 # them at all: only counts per hour, {hour, name, value, class, n}, in events/<day>.alone.json, and only for hours that are
 # over (a note of the current hour stays pending until a later run). Duplicates are avoided by marking the notes done on
 # the host after the same push, as for every other note.
-DETACHED = frozenset({'file.sent', 'file.size', 'file.type', 'file.way'})
+# Sign-in, identity and key steps (Dinis Cruz, 29 Dec 2026, in cl-1.observability's session: "Yes, add those counters")
+# go the same way: one person has many identities (Send's PRINCIPLES.md), so a count must never tie two of them to one browser.
+DETACHED_VALUES = {
+    'file.sent': (), 'file.size': ('u1m', '1m', '2m', '4m', '8m', '16m', '32m', '64m', '128m', '256m', '512m', '1g'),
+    'file.type': ('image', 'video', 'audio', 'pdf', 'text', 'doc', 'sheet', 'slides', 'archive', 'code', 'other'),
+    'file.way': ('direct', 'parts', 'drive', 'picture', 'several'),
+    'signin.done': ('browser', 'google', 'vault', 'key', 'other'), 'identity.made': ('browser', 'drive', 'vault', 'other'),
+    'key.made': (), 'key.backup': ('file', 'drive', 'vault', 'other'), 'identity.switched': (), 'signout': ()}
+DETACHED = frozenset(DETACHED_VALUES)
+
+
+def human_signs(rows):
+    """Page loads (people's rows, by pv) that show a sign of a person: a trusted input (pointer, key, touch or wheel, from
+    client v1.6.4), a read of 10 s or more, a scroll of a quarter or more, or a step. Crawlers that pass for people seldom do
+    any of these. Counts only."""
+    by = collections.defaultdict(set)
+    for r in rows:
+        k = by[r['pv']]
+        if r.get('input') == 'yes': k.add('input')
+        if r['type'] == 'read' and (r.get('visible_s') or 0) >= ENGAGED: k.add('read')
+        if r['type'] == 'read' and (r.get('scroll') or 0) >= 0.25: k.add('scroll')
+        if r['type'] == 'event': k.add('step')
+        if r.get('input') in ('yes', 'no'): k.add('told')
+    return {'page_loads': len(by), 'with_any_sign': sum(1 for k in by.values() if k - {'told'}),
+            'with_input': sum(1 for k in by.values() if 'input' in k), 'input_known': sum(1 for k in by.values() if 'told' in k),
+            'by_sign': dict(collections.Counter(s for k in by.values() for s in k if s != 'told').most_common())}
 
 
 def is_detached(row):
@@ -311,7 +344,11 @@ def route(row, now):
 
 
 def alone_key(row):
-    return (row['_at'][11:13], row['name'], row.get('value') or '', row_class(row))
+    v = row.get('value') or ''
+    ok = DETACHED_VALUES.get(row['name'], ())
+    if v and v not in ok: v = 'other'                      # a value outside the fixed list is never kept as given
+    if not ok: v = ''                                      # steps that take no value keep none
+    return (row['_at'][11:13], row['name'], v, row_class(row))
 
 
 def merge_alone(path, counter):
@@ -325,10 +362,12 @@ def merge_alone(path, counter):
     return out
 
 
-def alone_summary(items):
-    """The day's file steps for the report: people only by name and value, and what was automated, as one total."""
+def alone_summary(items, prefix='file.'):
+    """The day's detached steps for the report (file.* by default, or the others with prefix=None): people only by name and
+    value, and what was automated, as one total."""
     people, auto = collections.defaultdict(collections.Counter), 0
     for x in items or []:
+        if (prefix and not x['name'].startswith(prefix)) or (prefix is None and x['name'].startswith('file.')): continue
         if x['class'] == 'people': people[x['name']][x['value'] or '(none)'] += x['n']
         else: auto += x['n']
     return {'people': {k: dict(sorted(v.items())) for k, v in sorted(people.items())}, 'automated': auto}

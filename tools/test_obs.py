@@ -183,4 +183,15 @@ check('#853: the report counts people apart from automated', _sum['people']['fil
 check('#853: the public page hides cells under 5', 'fewer than 5' in L.render([L.aggregate([], '2026-12-29', 'example.org', alone=_m)], 'example.org', 'x'))
 check('#853: an automated agent stays apart', L.row_class({'agent': 'webdriver'}) == 'webdriver' and L.row_class({'via': 'synthetic-checks'}) == 'synthetic' and L.row_class({}) == 'people' and L.row_class({'agent': 'evil'}) == 'bot')
 _sh.rmtree(_td)
+# sign-in, identity and key steps (Dinis 29 Dec): counts per hour like the file steps; values only from fixed lists
+check('identity steps are detached', all(L.is_detached({'type': 'event', 'name': n}) for n in ('signin.done', 'identity.made', 'key.made', 'key.backup', 'identity.switched', 'signout')))
+check('a value outside the fixed list becomes other; steps without values keep none', L.alone_key({'_at': '2026-12-29T10:05Z', 'name': 'signin.done', 'value': 'myname'})[2] == 'other' and L.alone_key({'_at': '2026-12-29T10:05Z', 'name': 'key.made', 'value': 'x'})[2] == '')
+_ia = [{'hour': '10', 'name': 'signin.done', 'value': 'google', 'class': 'people', 'n': 3}, {'hour': '10', 'name': 'file.sent', 'value': '', 'class': 'people', 'n': 2}, {'hour': '10', 'name': 'key.made', 'value': '', 'class': 'webdriver', 'n': 4}]
+_ag = L.aggregate([], '2026-12-29', 'example.org', alone=_ia)
+check('identity steps and file steps are reported apart', _ag['identity_steps']['people'] == {'signin.done': {'google': 3}} and _ag['identity_steps']['automated'] == 4 and _ag['files']['people'] == {'file.sent': {'(none)': 2}})
+# signs of a person, per page load (client v1.6.4 input, and long reads, scrolls, steps)
+_hs = [dict(J('0000a001', '/', None, 1), input='yes'), dict(J('0000a002', '/', None, 2), type='read', visible_s=12, scroll=0), dict(J('0000a003', '/', None, 3), type='read', visible_s=2, scroll=0.0, input='no'), J('0000a004', '/', None, 4)]
+_sg = L.human_signs(_hs)
+check('signs of a person are counted per page load', _sg['page_loads'] == 4 and _sg['with_any_sign'] == 2 and _sg['with_input'] == 1 and _sg['input_known'] == 2)
+check('the input word is kept only as yes or no', L.clean(dict(V, input='yes'), S).get('input') == 'yes' and 'input' not in L.clean(dict(V, input='12,40'), S))
 print('all passed' if not fails else f'{fails} failed'); sys.exit(1 if fails else 0)
