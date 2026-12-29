@@ -169,7 +169,8 @@ def main():
         have.update(cnt); open(p_, 'w').write(json.dumps(dict(have), sort_keys=True) + '\n')
     runs_p = os.path.join(dr_dir, 'runs.jsonl')
     recent = [x for x in (json.loads(l).get('pending') for l in open(runs_p)) if isinstance(x, int)][-42:] if os.path.exists(runs_p) else []   # mark_failed lines have none
-    keep = (open(runs_p).read().splitlines() if os.path.exists(runs_p) else [])[-41:]   # the last 42 runs (7 days), no more
+    _lines = open(runs_p).read().splitlines() if os.path.exists(runs_p) else []
+    keep = [l for l in _lines if '"mark_failed"' in l] + [l for l in _lines if '"mark_failed"' not in l][-41:]   # the last 42 runs (7 days); a mark_failed note stays as long as its counts
     open(runs_p, 'w').write('\n'.join(keep + [json.dumps({'at': stamp, 'pending': len(entries), 'lanes': lanes, 'capped': capped})]) + '\n')
     for who, text in obs_lib.alerts(lanes, recent, lim):
         print(f'obs_drain: ALERT {who}: {site}: {text}')
@@ -231,6 +232,8 @@ def main():
             high = {d: sum(cnt.values()) for d, cnt in alone.items()}
             with open(runs_p, 'a') as fh: fh.write(json.dumps({'at': stamp, 'mark_failed': True, 'counts_may_be_high_by': high}) + '\n')
             print(f'obs_drain: ALERT conductor: {site}: marking notes done failed after the push ({type(e).__name__}); file counts of {sorted(high)} may be high by up to {high}')
+            try: commit_push(data, f'drain {stamp}: marking failed; file counts may be high', token)   # at once, not at the next run
+            except SystemExit: print(f'obs_drain: ALERT conductor: {site}: could not push the mark_failed note')
             break
 
     today = t0.strftime('%Y-%m-%d')
