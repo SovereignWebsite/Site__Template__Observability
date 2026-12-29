@@ -4,7 +4,7 @@ Every record on a lane is an untrusted claim: the lane tokens and the key are pu
 keeps only the fields sg-obs.js sends, each checked against a strict pattern, and drops the record if any required
 field fails. Nothing a record carries is ever rendered as HTML without escaping.
 """
-import collections, datetime, html, json, os, re, statistics
+import collections, datetime, hashlib, html, json, os, re, statistics
 
 SCREENS = {'phone', 'tablet', 'desktop'}
 AGENTS = {'webdriver', 'headless', 'googlebot', 'bingbot', 'bot', 'synthetic'}   # v1.7.0: a synthetic user marked by the page
@@ -279,6 +279,23 @@ def render(days, site, stamp):
         out.append(f'<p class="dim">{E(last["note"])}</p>')
     out.append('<p class="dim">The data for each day is in days/&lt;day&gt;.json in this vault. Made by Site__Template__Observability.</p></body></html>')
     return '\n'.join(out)
+
+
+# Issues__Send #853 (files sent as a KPI; four separate events, cl-1.security.semgrep 29 Dec 2026): these steps must not be
+# joined again to each other or to a visit. Whatever a note carries, the drain keeps no visitor id, country, referrer or
+# identity for them, keeps the hour of arrival only, and stores a hash of the host's file id (whose digits are the arrival
+# time to the millisecond) instead of the id, kept only to skip duplicates.
+DETACHED = frozenset({'file.sent', 'file.size', 'file.type', 'file.way'})
+
+
+def detach(row):
+    """Strip what could join a DETACHED step to anything else. Returns the row (changed in place)."""
+    if row.get('type') != 'event' or row.get('name') not in DETACHED: return row
+    for k in ('vid', 'country', 'email', 'account', 'person_name'): row.pop(k, None)
+    row['ref'] = ''
+    if row.get('_at'): row['_at'] = row['_at'][:13] + ':00Z'
+    if row.get('_f'): row['_f'] = 'h' + hashlib.sha256(row['_f'].encode()).hexdigest()[:32]
+    return row
 
 
 def day_of(at):

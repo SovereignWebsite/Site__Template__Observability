@@ -154,4 +154,9 @@ check('kept_from: read from site.json and checked', L.kept_from({'retain_kept_fr
 try: L.kept_from({'retain_kept_from': '28 Dec'}); check('kept_from: a bad value is refused', False)
 except ValueError: check('kept_from: a bad value is refused', True)
 _sh.rmtree(_td)
+# #853: file steps are detached: no vid, country, referrer or identity; the hour only; a hash for the file id
+_d = L.detach(dict(V, type='event', name='file.size', value='4m', vid='aaaaaaaaaaaaaaaa', country='PT', ref='www.linkedin.com', email='a@b.co', _at='2026-12-29T16:47Z', _f='1798562820123_abc'))
+check('detach: nothing that joins a file step to a visit', not any(k in _d for k in ('vid', 'country', 'email')) and _d['ref'] == '' and _d['_at'] == '2026-12-29T16:00Z' and _d['_f'].startswith('h') and '1798562820123' not in _d['_f'])
+check('detach: the same file id gives the same hash (duplicates still skipped)', L.detach(dict(V, type='event', name='file.way', _f='1_x', _at='2026-12-29T16:47Z'))['_f'] == L.detach(dict(V, type='event', name='file.way', _f='1_x', _at='2026-12-29T16:47Z'))['_f'])
+check('detach: other steps are untouched', L.detach(dict(V, type='event', name='secret.read', vid='aaaaaaaaaaaaaaaa', _at='2026-12-29T16:47Z', _f='1_x'))['_at'] == '2026-12-29T16:47Z')
 print('all passed' if not fails else f'{fails} failed'); sys.exit(1 if fails else 0)

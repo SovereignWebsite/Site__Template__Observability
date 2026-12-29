@@ -130,7 +130,7 @@ def main():
         if row is None or at is None: rejected += 1; drops[(at or stamp)[:10]]['rejected'] += 1; return
         if 'host' in row and row['host'] not in hosts: row['host'] = '(other)'   # OV15-R2: lanes are public; keep only this site's configured hosts
         row['_at'], row['_f'] = at, f['file_id']
-        rows.append(row)
+        rows.append(obs_lib.detach(row))                 # #853: file steps keep nothing that joins them
 
     # v1.5: records a browser drained (report app, "Drain now") wait in the data vault's inbox/, still sealed. They are
     # opened and checked here exactly as the lanes' records, then the inbox files are removed in the same commit.
