@@ -1,5 +1,5 @@
 {
- "about": "sg-obs public config for riskmandate.ai (cl-1.observability@dinis, 30 December 2026). Public on purpose: each append token can only write to its lane, and the key can only encrypt. Inline it in a <script type=\"application/json\" id=\"sg-obs-config\"> next to sg-obs.js. Never put a read key, a vault key or the enum key here. 30 Dec 2026 (Dinis Cruz): sessions as on send.sgit.ai (cl-1.rm.conductor's session, event ad182815, 12:10Z), so visitor true for 30 days; a privacy page is enough for it (cl-1.observability's session, ~16:39Z); vaults set up on his word 'Set up the vault' (cl-1.observability's session, ~16:42Z). enabled stays false until the release he says yes to, with its privacy page (rm-36). Country off (cl-1.rm.conductor). How long notes are kept: not yet decided, so the 400-day default applies.",
+ "about": "sg-obs public config for riskmandate.ai (cl-1.observability@dinis, 30 December 2026). Public on purpose: each append token can only write to its lane, and the key can only encrypt. Inline it in a <script type=\"application/json\" id=\"sg-obs-config\"> next to sg-obs.js. Never put a read key, a vault key or the enum key here. 30 Dec 2026 (Dinis Cruz): sessions as on send.sgit.ai (cl-1.rm.conductor's session, event ad182815, 12:10Z), so visitor true for 30 days; a privacy page is enough for it (cl-1.observability's session, ~16:39Z); vaults set up on his word 'Set up the vault' (cl-1.observability's session, ~16:42Z). enabled stays false until the release he says yes to, with its privacy page (rm-36). Country off (cl-1.rm.conductor). How long notes are kept: not yet decided, so the 400-day default applies. 30 Dec 2026 18:01:43Z (Dinis Cruz, cl-1.rm.conductor's session, event 520c13fd, 'Yes to all 3'): notes kept with no end date, as on Send (retain forever); read by Dinis and cl-1.observability only, others see totals; a browser's notes are deleted when somebody sends its code.",
  "enabled": false,
  "site": "riskmandate.ai",
  "hosts": [
@@ -27,5 +27,6 @@
  "visitor_days": 30,
  "identity": "off",
  "country": false,
- "event_cap": 20
+ "event_cap": 20,
+ "retain": "forever"
 }

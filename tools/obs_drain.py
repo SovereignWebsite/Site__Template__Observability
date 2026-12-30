@@ -76,7 +76,7 @@ def main():
     ap.add_argument('--work', default=os.path.expanduser('~/.sg-send/obs/work'))
     ap.add_argument('--retain', type=int, default=obs_lib.RETAIN_DAYS, help='days of raw rows to keep (data and people vaults); the policy is 400, set by Dinis Cruz 26 Dec 2026')
     ap.add_argument('--dry', action='store_true', help='list and count only; change nothing')
-    ap.add_argument('--forget', action='append', default=[], metavar='EMAIL_OR_ACCOUNT', help='v1.6: remove every row of a person who shared this email or account id (and rows with the same visitor id), then rebuild every day (repeatable)')
+    ap.add_argument('--forget', action='append', default=[], metavar='EMAIL_OR_ACCOUNT', help='v1.6: remove every row of a person who shared this email or account id (and rows with the same visitor id), or every row of a visitor code given as is (16 hex), then rebuild every day (repeatable)')
     ap.add_argument('--all-days', action='store_true', help='rebuild every day\'s report, not only the days this run touched (after a report change)')
     o = ap.parse_args()
     pub = json.load(open(os.path.join(o.site_dir, 'site.json')))
@@ -203,7 +203,7 @@ def main():
     forgotten = 0
     if o.forget:                                        # v1.6: a person asked for their past to be removed
         who = {str(x).strip().lower() for x in o.forget} | {str(x).strip() for x in o.forget}
-        vids, files = set(), [os.path.join(ev_dir, fn) for fn in os.listdir(ev_dir) if fn.endswith('.jsonl')]
+        vids, files = {x for x in who if obs_lib.RE_VID.match(x)}, [os.path.join(ev_dir, fn) for fn in os.listdir(ev_dir) if fn.endswith('.jsonl')]   # a visitor code given as is (riskmandate.ai, Dinis 30 Dec)
         for fp in files:
             for line in open(fp):
                 try: r = json.loads(line)
