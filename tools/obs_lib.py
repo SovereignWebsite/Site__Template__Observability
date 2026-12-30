@@ -373,6 +373,33 @@ def alone_summary(items, prefix='file.'):
     return {'people': {k: dict(sorted(v.items())) for k, v in sorted(people.items())}, 'automated': auto}
 
 
+def forget_rows(files, who):
+    """Remove from the given <day>.jsonl files every row of a person: a row whose email or account is in `who`, every row
+    with the visitor id of such a row, and every row with a visitor code in `who` given as is (16 hex). Returns
+    (rows removed, the set of visitor codes forgotten). The files are rewritten in place."""
+    vids = {x for x in who if RE_VID.match(x)}
+    for fp in files:
+        for line in open(fp):
+            try: r = json.loads(line)
+            except Exception: continue
+            if (r.get('email') in who or r.get('account') in who) and r.get('vid'): vids.add(r['vid'])
+    gone = 0
+    for fp in files:
+        keep = []
+        for line in open(fp):
+            try: r = json.loads(line)
+            except Exception: continue
+            if r.get('email') in who or r.get('account') in who or (r.get('vid') and r['vid'] in vids): gone += 1
+            else: keep.append(line if line.endswith('\n') else line + '\n')
+        open(fp, 'w').writelines(keep)
+    return gone, vids
+
+
+def code_hash(vid):
+    """How a forgotten visitor code is remembered: a hash, so the list of forgotten codes holds no code."""
+    return hashlib.sha256(('sg-obs-forgotten:' + vid).encode()).hexdigest()
+
+
 def day_of(at):
     return at[:10]
 

@@ -120,6 +120,8 @@ def main():
     drops = collections.defaultdict(collections.Counter)   # limits: {day: {reason: n}}, nothing dropped silently
 
     alone = collections.defaultdict(collections.Counter)  # #853: {day: {(hour, name, value, class): n}}
+    forgot_p = os.path.join(data, 'drops', 'forgotten.json')   # hashes of visitor codes a person asked us to forget
+    forgotten_codes = set(json.load(open(forgot_p))) if os.path.exists(forgot_p) else set()
 
     def take(f):                                        # open, check and keep one lane record (from the lanes or inbox/)
         nonlocal bad, rejected
@@ -138,6 +140,7 @@ def main():
             alone[row['_at'][:10]][obs_lib.alone_key(row)] += 1
             if 'vid' in row: drops[row['_at'][:10]]['detached-with-id'] += 1   # sent with event(), not alone(): counted, the id never kept
             return True
+        if row.get('vid') and obs_lib.code_hash(row['vid']) in forgotten_codes: drops[row['_at'][:10]]['forgotten'] += 1; return True   # a forgotten code's late note: counted, never kept
         rows.append(row)
         return True
 
@@ -203,20 +206,9 @@ def main():
     forgotten = 0
     if o.forget:                                        # v1.6: a person asked for their past to be removed
         who = {str(x).strip().lower() for x in o.forget} | {str(x).strip() for x in o.forget}
-        vids, files = {x for x in who if obs_lib.RE_VID.match(x)}, [os.path.join(ev_dir, fn) for fn in os.listdir(ev_dir) if fn.endswith('.jsonl')]   # a visitor code given as is (riskmandate.ai, Dinis 30 Dec)
-        for fp in files:
-            for line in open(fp):
-                try: r = json.loads(line)
-                except Exception: continue
-                if (r.get('email') in who or r.get('account') in who) and r.get('vid'): vids.add(r['vid'])
-        for fp in files:
-            keep = []
-            for line in open(fp):
-                try: r = json.loads(line)
-                except Exception: continue
-                if r.get('email') in who or r.get('account') in who or (r.get('vid') and r['vid'] in vids): forgotten += 1
-                else: keep.append(line if line.endswith('\n') else line + '\n')
-            open(fp, 'w').writelines(keep)
+        forgotten, fvids = obs_lib.forget_rows([os.path.join(ev_dir, fn) for fn in os.listdir(ev_dir) if fn.endswith('.jsonl')], who)
+        known = set(json.load(open(forgot_p))) if os.path.exists(forgot_p) else set()
+        with open(forgot_p, 'w') as fh: fh.write(json.dumps(sorted(known | {obs_lib.code_hash(v) for v in fvids})) + '\n')
         o.all_days = True
     before = obs_lib.kept_from(pub)                         # "forever" from a moment: notes before it keep the 400-day promise
     if retain_days: pruned = obs_lib.prune_days(ev_dir, t0.strftime('%Y-%m-%d'), retain_days)

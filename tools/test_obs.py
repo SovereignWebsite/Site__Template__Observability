@@ -194,4 +194,14 @@ _hs = [dict(J('0000a001', '/', None, 1), input='yes'), dict(J('0000a002', '/', N
 _sg = L.human_signs(_hs)
 check('signs of a person are counted per page load', _sg['page_loads'] == 4 and _sg['with_any_sign'] == 2 and _sg['with_input'] == 1 and _sg['input_known'] == 2)
 check('the input word is kept only as yes or no', L.clean(dict(V, input='yes'), S).get('input') == 'yes' and 'input' not in L.clean(dict(V, input='12,40'), S))
+# forgetting a browser by its visitor code (riskmandate.ai, Dinis 30 Dec): every row of the code goes, others stay
+_td = tempfile.mkdtemp(); _f1 = os.path.join(_td, '2026-12-30.jsonl'); _f2 = os.path.join(_td, '2026-12-31.jsonl')
+open(_f1, 'w').write(json.dumps(dict(J('0000f001', '/', 'aaaaaaaaaaaaaaaa', 1))) + '\n' + json.dumps(dict(J('0000f002', '/', 'bbbbbbbbbbbbbbbb', 2))) + '\n')
+open(_f2, 'w').write(json.dumps(dict(J('0000f003', '/x', 'aaaaaaaaaaaaaaaa', 3))) + '\n' + json.dumps(dict(J('0000f004', '/', None, 4))) + '\n')
+_n, _v = L.forget_rows([_f1, _f2], {'aaaaaaaaaaaaaaaa'})
+_left = [json.loads(l).get('vid') for f in (_f1, _f2) for l in open(f)]
+check('forget by code: every row of that code goes, on every day', _n == 2 and 'aaaaaaaaaaaaaaaa' not in _left and _left == ['bbbbbbbbbbbbbbbb', None])
+check('forget by code: a value that is not 16 hex is not taken as a code', L.forget_rows([_f1], {'aaaa'})[0] == 0)
+check('forget by code: the list keeps a hash, never the code', L.code_hash('aaaaaaaaaaaaaaaa') != 'aaaaaaaaaaaaaaaa' and 'aaaaaaaaaaaaaaaa' not in L.code_hash('aaaaaaaaaaaaaaaa'))
+_sh.rmtree(_td)
 print('all passed' if not fails else f'{fails} failed'); sys.exit(1 if fails else 0)
