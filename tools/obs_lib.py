@@ -502,6 +502,23 @@ def apply_limits(rows, lim):
     return kept, {d: dict(c) for d, c in dropped.items()}
 
 
+def step_alerts(rows, rules):
+    """[(who, text)] for steps that should reach the site's conductor at once (site.json "alert_steps", e.g.
+    {"code.missing": {"all": 5, "older": 3}}): people's rows of this run only; "all" counts the step, any other key
+    counts the step with that value. Counts only, never a row."""
+    out = []
+    if not isinstance(rules, dict): return out
+    ppl = [r for r in rows if r.get('type') == 'event' and row_class(r) == 'people']
+    for name, lim in sorted(rules.items()):
+        if not isinstance(lim, dict): continue
+        mine = [r for r in ppl if r.get('name') == name]
+        for key, n in sorted(lim.items()):
+            if not isinstance(n, int) or n < 1: continue
+            got = len(mine) if key == 'all' else sum(1 for r in mine if r.get('value') == key)
+            if got >= n: out.append(('conductor', f'{got} {name}' + ('' if key == 'all' else f' = {key}') + f' from people in this run (alert at {n})'))
+    return out
+
+
 def alerts(lanes_pending, recent_totals, lim, failed=False):
     """[(who, text)]: who is 'conductor' or 'maestro' (maestro also implies conductor)."""
     out, total = [], sum(lanes_pending.values())

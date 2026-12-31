@@ -204,4 +204,9 @@ check('forget by code: every row of that code goes, on every day', _n == 2 and '
 check('forget by code: a value that is not 16 hex is not taken as a code', L.forget_rows([_f1], {'aaaa'})[0] == 0)
 check('forget by code: the list keeps a hash, never the code', L.code_hash('aaaaaaaaaaaaaaaa') != 'aaaaaaaaaaaaaaaa' and 'aaaaaaaaaaaaaaaa' not in L.code_hash('aaaaaaaaaaaaaaaa'))
 _sh.rmtree(_td)
+# step alerts (code.missing, Issues__Send #528): people only, this run, from site.json
+_sr = [dict(J('0000c%03d' % i, '/', None, i), type='event', name='code.missing', value=('older' if i < 3 else 'current')) for i in range(5)] + [dict(J('0000d001', '/', None, 9), type='event', name='code.missing', value='older', agent='webdriver')]
+_sa = L.step_alerts(_sr, {'code.missing': {'all': 5, 'older': 3}})
+check('step alerts: all and a value, people only', _sa == [('conductor', '5 code.missing from people in this run (alert at 5)'), ('conductor', '3 code.missing = older from people in this run (alert at 3)')])
+check('step alerts: under the limit, or no rules, nothing', L.step_alerts(_sr[:2], {'code.missing': {'all': 5, 'older': 3}}) == [] and L.step_alerts(_sr, None) == [])
 print('all passed' if not fails else f'{fails} failed'); sys.exit(1 if fails else 0)

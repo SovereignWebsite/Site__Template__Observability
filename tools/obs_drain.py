@@ -178,7 +178,7 @@ def main():
     _lines = open(runs_p).read().splitlines() if os.path.exists(runs_p) else []
     keep = [l for l in _lines if '"mark_failed"' in l] + [l for l in _lines if '"mark_failed"' not in l][-41:]   # the last 42 runs (7 days); a mark_failed note stays as long as its counts
     open(runs_p, 'w').write('\n'.join(keep + [json.dumps({'at': stamp, 'pending': len(entries), 'lanes': lanes, 'capped': capped})]) + '\n')
-    for who, text in obs_lib.alerts(lanes, recent, lim):
+    for who, text in obs_lib.alerts(lanes, recent, lim) + obs_lib.step_alerts(rows, pub.get('alert_steps')):
         print(f'obs_drain: ALERT {who}: {site}: {text}')
 
     # v1.7.0: shared names, emails and account ids never stay in the data vault (whose history cannot be rebuilt): they move
