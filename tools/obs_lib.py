@@ -300,7 +300,7 @@ def render(days, site, stamp):
 # Sign-in, identity and key steps (Dinis Cruz, 29 Dec 2026, in cl-1.observability's session: "Yes, add those counters")
 # go the same way: one person has many identities (Send's PRINCIPLES.md), so a count must never tie two of them to one browser.
 DETACHED_VALUES = {
-    'file.sent': (), 'file.size': ('u1m', '1m', '2m', '4m', '8m', '16m', '32m', '64m', '128m', '256m', '512m', '1g'),
+    'file.sent': (), 'file.chosen': (), 'file.size': ('u1m', '1m', '2m', '4m', '8m', '16m', '32m', '64m', '128m', '256m', '512m', '1g'),
     'file.type': ('image', 'video', 'audio', 'pdf', 'text', 'doc', 'sheet', 'slides', 'archive', 'code', 'other'),
     'file.way': ('direct', 'parts', 'drive', 'picture', 'several'),
     'signin.done': ('browser', 'google', 'vault', 'key', 'other'), 'identity.made': ('browser', 'drive', 'vault', 'other'),

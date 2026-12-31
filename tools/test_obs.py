@@ -209,4 +209,5 @@ _sr = [dict(J('0000c%03d' % i, '/', None, i), type='event', name='code.missing',
 _sa = L.step_alerts(_sr, {'code.missing': {'all': 5, 'older': 3}})
 check('step alerts: all and a value, people only', _sa == [('conductor', '5 code.missing from people in this run (alert at 5)'), ('conductor', '3 code.missing = older from people in this run (alert at 3)')])
 check('step alerts: under the limit, or no rules, nothing', L.step_alerts(_sr[:2], {'code.missing': {'all': 5, 'older': 3}}) == [] and L.step_alerts(_sr, None) == [])
+check('file.chosen is detached and keeps no value (Issues__Send #1108)', L.is_detached({'type': 'event', 'name': 'file.chosen'}) and L.alone_key({'_at': '2026-12-31T16:05Z', 'name': 'file.chosen', 'value': 'x'})[2] == '')
 print('all passed' if not fails else f'{fails} failed'); sys.exit(1 if fails else 0)
