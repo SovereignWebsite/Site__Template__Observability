@@ -294,8 +294,8 @@ def render(days, site, stamp):
 
 # Issues__Send #853 (files sent as a KPI; four separate events, cl-1.security.semgrep 29 Dec 2026): these steps must not be
 # joined again to each other or to a visit, by a field, by the order of rows, or by a commit. So the drain keeps no row of
-# them at all: only counts per hour, {hour, name, value, class, n}, in events/<day>.alone.json, and only for hours that are
-# over (a note of the current hour stays pending until a later run). Duplicates are avoided by marking the notes done on
+# them at all: only counts per day, {hour: 'day', name, value, class, n}, in events/<day>.alone.json, and only for days that
+# are over in UTC (a note of the current day stays pending until a later run). Per hour until 31 Dec 2026; folded since. Duplicates are avoided by marking the notes done on
 # the host after the same push, as for every other note.
 # Sign-in, identity and key steps (Dinis Cruz, 29 Dec 2026, in cl-1.observability's session: "Yes, add those counters")
 # go the same way: one person has many identities (Send's PRINCIPLES.md), so a count must never tie two of them to one browser.
@@ -340,7 +340,7 @@ def route(row, now):
     """'row' for an ordinary note, 'count' for a DETACHED step whose hour is over, 'defer' for one of the current hour
     (now: the run's time, 'YYYY-MM-DDTHH:MMZ'). row['_at'] must be set."""
     if not is_detached(row): return 'row'
-    return 'count' if row['_at'][:13] < now[:13] else 'defer'
+    return 'count' if row['_at'][:10] < now[:10] else 'defer'   # per DAY while visitors are few (security, 31 Dec): held until the UTC day is over
 
 
 def alone_key(row):
@@ -348,7 +348,7 @@ def alone_key(row):
     ok = DETACHED_VALUES.get(row['name'], ())
     if v and v not in ok: v = 'other'                      # a value outside the fixed list is never kept as given
     if not ok: v = ''                                      # steps that take no value keep none
-    return (row['_at'][11:13], row['name'], v, row_class(row))
+    return ('day', row['name'], v, row_class(row))        # one count per day: no hour is kept (security, 31 Dec)
 
 
 def merge_alone(path, counter):
@@ -360,6 +360,17 @@ def merge_alone(path, counter):
     out = [{'hour': k[0], 'name': k[1], 'value': k[2], 'class': k[3], 'n': n} for k, n in sorted(have.items())]
     with open(path, 'w') as fh: fh.write(dumps(out))
     return out
+
+
+def fold_days(path):
+    """Fold an events/<day>.alone.json written per hour into one count per day (security, 31 Dec 2026). Idempotent."""
+    if not os.path.exists(path): return False
+    items = json.load(open(path))
+    if all(x.get('hour') == 'day' for x in items): return False
+    c = collections.Counter()
+    for x in items: c[('day', x['name'], x['value'], x['class'])] += int(x['n'])
+    with open(path, 'w') as fh: fh.write(dumps([{'hour': k[0], 'name': k[1], 'value': k[2], 'class': k[3], 'n': n} for k, n in sorted(c.items())]))
+    return True
 
 
 def alone_summary(items, prefix='file.'):

@@ -217,7 +217,9 @@ def main():
     for fp, later in inbox_files:                       # folded in: removed in the same commit as the rows
         if later: open(fp, 'w').writelines(later)       # #853: only file steps of the current hour stay, still sealed
         else: os.remove(fp)
-    for day, cnt in alone.items():                      # #853: counts per hour, in a file of their own, never rows
+    for fn in sorted(os.listdir(ev_dir)):               # per day since 31 Dec 2026: fold any file still per hour
+        if fn.endswith('.alone.json'): obs_lib.fold_days(os.path.join(ev_dir, fn))
+    for day, cnt in alone.items():                      # #853: counts per day, in a file of their own, never rows
         obs_lib.merge_alone(os.path.join(ev_dir, f'{day}.alone.json'), cnt)
     commit_push(data, f'drain {stamp}: {len(rows)} row(s), {bad} undecryptable, {rejected} rejected' + (f', {from_inbox} from inbox/' if inbox_files else '') + (f', {forgotten} forgotten on request' if o.forget else '') + (f', {len(pruned)} day(s) past retention removed' if pruned else ''), token)
     for inbox, ids in done.items():                     # only after the push

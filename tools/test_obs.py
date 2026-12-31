@@ -155,9 +155,9 @@ try: L.kept_from({'retain_kept_from': '28 Dec'}); check('kept_from: a bad value 
 except ValueError: check('kept_from: a bad value is refused', True)
 _sh.rmtree(_td)
 # #853 (cl-1.security.semgrep): file steps are never rows; only counts per hour, for hours that are over
-_now = '2026-12-29T17:30Z'
+_now = '2026-12-29T17:30Z'   # 16:10 on 28 Dec is a day that is over; 17:20 on 29 Dec is today
 def _visit(vid, pvid, hh, mm):
-    at = '2026-12-29T%02d:%02dZ' % (hh, mm)
+    at = ('2026-12-28T%02d:%02dZ' if hh == 16 else '2026-12-29T%02d:%02dZ') % (hh, mm)
     base = dict(V, pv=pvid, vid=vid, _at=at)
     out = [dict(base, type='view', _f='%d_v%s' % (hh * 100 + mm, vid[:2]))]
     for n, v in (('file.sent', None), ('file.size', '4m'), ('file.type', 'pdf'), ('file.way', 'parts')):
@@ -173,10 +173,10 @@ for r in _visit('aaaaaaaaaaaaaaaa', 'a1a1a1a1', 16, 10) + _visit('bbbbbbbbbbbbbb
     elif w == 'count': _cnt[L.alone_key(r)] += 1
     else: _deferred.append(r)
 check('#853: no file step is kept as a row, so none sits next to a visitor id', not any(L.is_detached(r) for r in _rows) and all('vid' in r for r in _rows))
-check('#853: the hour that is over becomes counts only', _cnt == collections.Counter({('16', 'file.sent', '', 'people'): 1, ('16', 'file.size', '4m', 'people'): 1, ('16', 'file.type', 'pdf', 'people'): 1, ('16', 'file.way', 'parts', 'people'): 1}))
-check('#853: file steps of the current hour stay pending', len(_deferred) == 4 and all(r['_at'].startswith('2026-12-29T17') for r in _deferred))
+check('#853: the day that is over becomes counts per day only', _cnt == collections.Counter({('day', 'file.sent', '', 'people'): 1, ('day', 'file.size', '4m', 'people'): 1, ('day', 'file.type', 'pdf', 'people'): 1, ('day', 'file.way', 'parts', 'people'): 1}))
+check('#853: file steps of the current day stay pending', len(_deferred) == 4 and all(r['_at'].startswith('2026-12-29') for r in _deferred))
 _td = tempfile.mkdtemp(); _ap = os.path.join(_td, '2026-12-29.alone.json')
-L.merge_alone(_ap, _cnt); _m = L.merge_alone(_ap, collections.Counter({('16', 'file.size', '4m', 'people'): 2, ('16', 'file.size', '4m', 'webdriver'): 1}))
+L.merge_alone(_ap, _cnt); _m = L.merge_alone(_ap, collections.Counter({('day', 'file.size', '4m', 'people'): 2, ('day', 'file.size', '4m', 'webdriver'): 1}))
 check('#853: the counts file holds counts only, sorted, and adds up', all(set(x) == {'hour', 'name', 'value', 'class', 'n'} for x in _m) and _m == sorted(_m, key=lambda x: (x['hour'], x['name'], x['value'], x['class'])) and [x['n'] for x in _m if x['value'] == '4m' and x['class'] == 'people'] == [3])
 _sum = L.aggregate([], '2026-12-29', 'example.org', alone=_m)['files']
 check('#853: the report counts people apart from automated', _sum['people']['file.size'] == {'4m': 3} and _sum['automated'] == 1)
@@ -210,4 +210,6 @@ _sa = L.step_alerts(_sr, {'code.missing': {'all': 5, 'older': 3}})
 check('step alerts: all and a value, people only', _sa == [('conductor', '5 code.missing from people in this run (alert at 5)'), ('conductor', '3 code.missing = older from people in this run (alert at 3)')])
 check('step alerts: under the limit, or no rules, nothing', L.step_alerts(_sr[:2], {'code.missing': {'all': 5, 'older': 3}}) == [] and L.step_alerts(_sr, None) == [])
 check('file.chosen is detached and keeps no value (Issues__Send #1108)', L.is_detached({'type': 'event', 'name': 'file.chosen'}) and L.alone_key({'_at': '2026-12-31T16:05Z', 'name': 'file.chosen', 'value': 'x'})[2] == '')
+_fp = os.path.join(tempfile.mkdtemp(), 'x.alone.json'); open(_fp, 'w').write(json.dumps([{'hour': '10', 'name': 'file.sent', 'value': '', 'class': 'people', 'n': 2}, {'hour': '22', 'name': 'file.sent', 'value': '', 'class': 'people', 'n': 1}, {'hour': '22', 'name': 'file.way', 'value': 'drive', 'class': 'webdriver', 'n': 1}]))
+check('fold_days: hours become one count per day, and a second fold changes nothing', L.fold_days(_fp) and json.load(open(_fp)) == [{'hour': 'day', 'name': 'file.sent', 'value': '', 'class': 'people', 'n': 3}, {'hour': 'day', 'name': 'file.way', 'value': 'drive', 'class': 'webdriver', 'n': 1}] and not L.fold_days(_fp))
 print('all passed' if not fails else f'{fails} failed'); sys.exit(1 if fails else 0)
