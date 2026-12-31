@@ -513,7 +513,7 @@ def step_alerts(rows, rules):
         if not isinstance(lim, dict): continue
         mine = [r for r in ppl if r.get('name') == name]
         for key, n in sorted(lim.items()):
-            if not isinstance(n, int) or n < 1: continue
+            if type(n) is not int or n < 1: continue          # True is not a limit
             got = len(mine) if key == 'all' else sum(1 for r in mine if r.get('value') == key)
             if got >= n: out.append(('conductor', f'{got} {name}' + ('' if key == 'all' else f' = {key}') + f' from people in this run (alert at {n})'))
     return out
