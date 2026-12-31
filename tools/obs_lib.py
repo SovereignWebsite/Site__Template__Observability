@@ -304,7 +304,11 @@ DETACHED_VALUES = {
     'file.type': ('image', 'video', 'audio', 'pdf', 'text', 'doc', 'sheet', 'slides', 'archive', 'code', 'other'),
     'file.way': ('direct', 'parts', 'drive', 'picture', 'several'),
     'signin.done': ('browser', 'google', 'vault', 'key', 'other'), 'identity.made': ('browser', 'drive', 'vault', 'other'),
-    'key.made': (), 'key.backup': ('file', 'drive', 'vault', 'other'), 'identity.switched': (), 'signout': ()}
+    'key.made': (), 'key.backup': ('file', 'drive', 'vault', 'other'), 'identity.switched': (), 'signout': (),
+    # Issues__Send #1108 job steps, no value, at most once per page (cl-1.send.dev-ops, patch 0093, v0.2.78; the two
+    # make-a-card steps come later with the cards on the home page)
+    'pass-a-password.type': (), 'pass-a-password.failed': (), 'pass-a-password.stopped': (),
+    'send-a-file.failed': (), 'send-a-file.stopped': (), 'make-a-card.write': (), 'make-a-card.hand-over': ()}
 DETACHED = frozenset(DETACHED_VALUES)
 
 
